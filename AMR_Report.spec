@@ -9,4 +9,4 @@ a = Analysis(['app.py'], pathex=['.'], datas=datas,
              excludes=['IPython', 'pytest'])
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name='AMR_Report', console=False,
-          icon=None, upx=False, runtime_tmpdir=None)
+          icon='assets/app.ico', upx=False, runtime_tmpdir=None)
