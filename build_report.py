@@ -47,9 +47,6 @@ def discover_photos(folder, warn):
         if hit is None:
             warn('ไฟล์ "%s" ในโฟลเดอร์รูปภาพ ไม่มีคำบอกระบบ (water/rain/flood/flow/tunnel/pump/network/website) -> ไม่ถูกนำมาใช้' % f)
             continue
-        if ext == '.docx' and hit != 'website':
-            warn('"%s": รองรับ .docx เฉพาะ website -> ข้าม (ให้ export เป็น PDF ก่อน)' % f)
-            continue
         found[hit].append(p)
     return found
 
@@ -284,6 +281,16 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
             web_pdf = pdfops.docx_to_pdf(w, os.path.join(work, 'web'), args.converter)
         else:
             web_pdf = w
+    # รูปถ่ายที่เป็น Word (.docx) -> แปลงเป็น PDF ก่อนใช้
+    for k in PHOTO_KEYS:
+        conv = []
+        for f in photos[k]:
+            if f.lower().endswith('.docx'):
+                print('   แปลง %s เป็น PDF' % os.path.basename(f))
+                conv.append(pdfops.docx_to_pdf(f, os.path.join(work, 'photo_' + k), args.converter))
+            else:
+                conv.append(f)
+        photos[k] = conv
     photo_pages = {}     # key -> list of (file, page_idx)
     photo_n = {}
     for k in PHOTO_KEYS:

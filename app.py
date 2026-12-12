@@ -158,9 +158,9 @@ class H(BaseHTTPRequestHandler):
             with open(os.path.join(WEB_DIR, 'index.html'), 'rb') as f:
                 return self._send(200, f.read(), 'text/html; charset=utf-8')
         if u.path == '/logo.png':
-            p = os.path.join(ASSETS, 'assets', 'logo.jpeg')
+            p = os.path.join(ASSETS, 'assets', 'icon.png')
             with open(p, 'rb') as f:
-                return self._send(200, f.read(), 'image/jpeg')
+                return self._send(200, f.read(), 'image/png')
         if u.path == '/api/config':
             y = time.localtime().tm_year + 543
             return self._send(200, dict(font=CONFIG['font'], months=TH_MONTHS, years=[y - 1, y, y + 1],
