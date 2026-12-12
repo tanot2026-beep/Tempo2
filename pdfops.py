@@ -100,6 +100,22 @@ def page_size_cm(path):
     return float(b.width) / 72 * 2.54, float(b.height) / 72 * 2.54
 
 
+def texts_fast(path):
+    """ข้อความทุกหน้า ด้วย pdfium (เร็วกว่า pypdf มาก) ใช้กับ PDF ที่ Word/LO สร้าง (หาแค่ตัวอักษรอังกฤษ/เครื่องหมาย)"""
+    try:
+        import pypdfium2 as pdfium
+        pdf = pdfium.PdfDocument(path)
+        out = []
+        for i in range(len(pdf)):
+            tp = pdf[i].get_textpage()
+            out.append(tp.get_text_range() or '')
+            tp.close()
+        pdf.close()
+        return out
+    except Exception:
+        return texts(path)
+
+
 def texts(path, pages=None):
     r = pypdf.PdfReader(path)
     n = len(r.pages)

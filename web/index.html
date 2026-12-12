@@ -60,6 +60,30 @@ select,input[type=text]{height:42px;border:1px solid #CBD2D9;border-radius:8px;p
 #err{display:none;flex-direction:column;align-items:center;gap:16px;text-align:center}
 #err p{margin:0;font-size:14px;color:var(--mute);word-break:break-word;max-width:100%}
 .hide{display:none!important}
+
+.done{position:relative;overflow:hidden;padding:0!important;gap:0!important}
+.done .top{width:100%;padding:36px 40px 28px;background:linear-gradient(180deg,#E8F6EE 0%,#fff 100%);display:flex;flex-direction:column;align-items:center;gap:10px}
+.done .body{width:100%;padding:8px 40px 32px;display:flex;flex-direction:column;gap:20px}
+.ring{position:relative;width:84px;height:84px}
+.ring i{position:absolute;inset:0;border-radius:50%;background:#1B7F4B;opacity:.18;animation:pulse 2.4s ease-out infinite}
+.ring svg{position:relative}
+.ring circle{fill:#1B7F4B}
+.ring path{stroke-dasharray:40;stroke-dashoffset:40;animation:draw .6s .25s ease-out forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes pulse{0%{transform:scale(.8);opacity:.35}100%{transform:scale(1.5);opacity:0}}
+@keyframes pop{0%{transform:scale(.4);opacity:0}70%{transform:scale(1.08)}100%{transform:scale(1);opacity:1}}
+.ring svg{animation:pop .5s ease-out}
+.sub{font-size:15px;color:var(--mute)}
+.fcard{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;padding:22px 12px 18px;border:2px solid #E3E6EA;border-radius:14px;background:#fff;cursor:pointer;transition:.18s;position:relative}
+.fcard:hover{transform:translateY(-3px);box-shadow:0 10px 24px rgba(31,41,51,.12);border-color:#1F2933}
+.fcard .ic{width:56px;height:64px}
+.fcard b{font-size:17px}
+.fcard small{font-size:13px;color:var(--mute)}
+.fcard .go2{margin-top:6px;font-size:14px;font-weight:600;color:#fff;background:#1F2933;border-radius:8px;padding:7px 18px}
+.confetti{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.confetti span{position:absolute;top:-14px;width:9px;height:14px;border-radius:2px;opacity:0;animation:fall 2.8s ease-in forwards}
+@keyframes fall{0%{opacity:1;transform:translateY(0) rotate(0)}100%{opacity:0;transform:translateY(420px) rotate(520deg)}}
+@media (prefers-reduced-motion:reduce){.confetti,.ring i{display:none}.ring path{animation:none;stroke-dashoffset:0}.ring svg{animation:none}}
 /* animation: เอกสารถูกเขียนบนปึกกระดาษ */
 @keyframes wr{0%,14%{transform:scaleX(0)}60%,100%{transform:scaleX(1)}}
 @keyframes fd{0%{opacity:0;transform:translate(0,-22px)}14%,100%{opacity:1;transform:translate(0,0)}}
@@ -78,7 +102,7 @@ select,input[type=text]{height:42px;border:1px solid #CBD2D9;border-radius:8px;p
 <body>
 <header>
 <div class="brand"><img src="/logo.png" alt=""><span>สร้างรายงานประจำเดือน</span></div>
-<button id="quit" aria-label="ปิดโปรแกรม"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" stroke="#3E4C59" stroke-width="1.2" fill="none"/></svg></button>
+
 </header>
 <main>
 
@@ -140,17 +164,25 @@ select,input[type=text]{height:42px;border:1px solid #CBD2D9;border-radius:8px;p
 </div></div></section>
 
 <!-- 3 เสร็จแล้ว -->
-<section id="v3" class="view"><div class="center"><div class="card">
-<div style="display:flex;flex-direction:column;align-items:center;gap:12px">
-<svg width="56" height="56" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="10" fill="#1B7F4B"/><path d="M5.5 10.5l3 3 6-6.5" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-<span style="font-size:24px;font-weight:700">เสร็จแล้ว</span>
+<section id="v3" class="view"><div class="center"><div class="card done" style="width:600px;max-width:100%;align-items:stretch">
+<div class="confetti" id="confetti" aria-hidden="true"></div>
+<div class="top">
+<div class="ring"><i></i><svg width="84" height="84" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="42"/><path d="M24 43l13 13 24-26" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+<span style="font-size:26px;font-weight:700">เสร็จแล้ว</span>
+<span class="sub" id="doneSub"></span>
 </div>
+<div class="body">
 <div class="big">
-<button class="fbtn" id="oWord"><span class="tag" style="background:#DCE8F8;color:#1D4E9E">DOCX</span>Word</button>
-<button class="fbtn" id="oPdf"><span class="tag" style="background:#FBE0DD;color:#A31B0E">PDF</span>PDF</button>
+<button class="fcard" id="oWord">
+<svg class="ic" viewBox="0 0 56 64" aria-hidden="true"><path d="M6 4h30l14 14v42a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="#DCE8F8" stroke="#1D4E9E" stroke-width="2.5"/><path d="M36 4v14h14" fill="#fff" stroke="#1D4E9E" stroke-width="2.5"/><text x="27" y="46" text-anchor="middle" font-family="sans-serif" font-size="15" font-weight="700" fill="#1D4E9E">DOCX</text></svg>
+<b>Word</b><small id="szW"></small><span class="go2">เปิดไฟล์</span></button>
+<button class="fcard" id="oPdf">
+<svg class="ic" viewBox="0 0 56 64" aria-hidden="true"><path d="M6 4h30l14 14v42a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="#FBE0DD" stroke="#A31B0E" stroke-width="2.5"/><path d="M36 4v14h14" fill="#fff" stroke="#A31B0E" stroke-width="2.5"/><text x="27" y="46" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#A31B0E">PDF</text></svg>
+<b>PDF</b><small id="szP"></small><span class="go2">เปิดไฟล์</span></button>
 </div>
 <div class="warnbar" id="warn"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" style="flex:none"><path d="M10 2l9 16H1L10 2z" fill="#B45309"/><path d="M10 8v4.5M10 15v.5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg><b id="warnTxt"></b><button id="oQa">ดู</button></div>
 <div class="links"><button id="oFolder">เปิดโฟลเดอร์</button><button id="again">ทำเดือนใหม่</button></div>
+</div>
 </div></div></section>
 
 </main>
@@ -252,15 +284,19 @@ function poll(){
 function finish(res){
   $('oWord').classList.toggle('hide', !res.docx);
   $('oPdf').classList.toggle('hide', !res.pdf);
+  $('szW').textContent = res.docx_mb ? res.docx_mb + ' MB' : '';
+  $('szP').textContent = res.pdf_mb ? res.pdf_mb + ' MB' : '';
+  $('doneSub').textContent = 'รายงานประจำเดือน ' + (res.label || '') + (res.pages ? ' · ' + res.pages + ' หน้า' : '');
   $('warn').classList.toggle('hide', !res.issues);
   $('warnTxt').textContent = 'ควรตรวจ ' + res.issues + ' รายการ';
+  const cols = ['#C2200F','#1B7F4B','#1D6FA3','#F2B01E','#7C3AED'];
+  $('confetti').innerHTML = Array.from({length:22}, (_, i) => '<span style="left:' + (4 + i * 4.4) + '%;background:' + cols[i % 5] + ';animation-delay:' + ((i * 97) % 700) / 1000 + 's"></span>').join('');
   show('v3');
 }
 $('cancel').onclick = () => api('/api/cancel');
 $('back').onclick = () => show('v1');
 for (const [id, what] of [['oWord','docx'],['oPdf','pdf'],['oQa','qa'],['oFolder','folder']]) $(id).onclick = () => api('/api/open', {what});
 $('again').onclick = async () => { await api('/api/reset'); scan = null; drawChips(); setDrop(false); show('v1'); };
-$('quit').onclick = async () => { await api('/api/quit'); window.close(); document.body.innerHTML = '<p style="padding:40px;font-size:18px">ปิดโปรแกรมแล้ว ปิดแท็บนี้ได้เลย</p>'; };
 
 (async () => {
   const c = await (await fetch('/api/config')).json();

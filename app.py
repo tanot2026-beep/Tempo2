@@ -90,6 +90,9 @@ def start_job(opt):
             res = build_report.run(stage, month, be, output=out, font=(opt.get('font') or '').strip() or None,
                                    want_docx=want_docx, want_pdf=want_pdf, progress=progress,
                                    log=lambda m: None, cancel=lambda: S['cancel'])
+            mb = lambda f: round(os.path.getsize(f) / 1048576, 1) if f and os.path.exists(f) else None
+            res = dict(res, docx_mb=mb(res.get('docx')), pdf_mb=mb(res.get('pdf')),
+                       label='%s %d' % (TH_MONTHS[month - 1], be))
             JOB.update(status='done', pct=100, result=res)
         except build_report.Cancelled:
             JOB.update(status='cancelled')

@@ -60,7 +60,7 @@ def anchor_find(T, start, pred):
 
 def analyze_layout(pdf, ctx):
     """อ่าน PDF ที่ Word/LO สร้าง -> ตำแหน่งหน้าสำรอง, หัวข้อสำคัญ (เลขหน้าแบบรายงาน)"""
-    T = pdfops.texts(pdf)
+    T = pdfops.texts_fast(pdf)
     AN = {}
     ph = {}
     for i, t in enumerate(T):
@@ -194,6 +194,18 @@ def build_docx(ctx, path):
 
 class Cancelled(Exception):
     pass
+
+
+class _Seed(dict):
+    """เลขหน้าสมมติ (3 หลัก) สำหรับรอบแรก เพื่อให้การจัดหน้าใกล้ของจริง -> สรุปได้ในสองรอบ"""
+    def get(self, k, d=None):
+        return 999
+
+    def __contains__(self, k):
+        return True
+
+    def __getitem__(self, k):
+        return 999
 
 
 def app_dirs():
@@ -377,7 +389,8 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
     # ---------- 4) docx 2 รอบ: รอบแรกวัดตำแหน่งหน้า รอบสองใส่เลขหน้าจริง
     stem = 'รายงานประจำเดือน %s %02d' % (TH_ABBR[month - 1], be % 100)
     docx_path = os.path.join(out, stem + '.docx')
-    pages = {}
+    pages = _Seed()
+    ctx['station_pages'] = _Seed()
     prev_sig = None
     lay = None
     for rnd in (1, 2, 3):
