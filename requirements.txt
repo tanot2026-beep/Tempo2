@@ -1,0 +1,9 @@
+python-docx
+openpyxl
+xlrd
+matplotlib
+pypdf
+reportlab
+pypdfium2
+Pillow
+docx2pdf

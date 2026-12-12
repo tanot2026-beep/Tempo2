@@ -1,0 +1,128 @@
+# -*- coding: utf-8 -*-
+"""งาน PDF: แปลง docx->pdf, อ่านข้อความ, หาเลขหน้าสถานี, ต่อไฟล์ และประทับเลขหน้าใหม่เมื่อไม่ตรง"""
+import os, re, sys, shutil, subprocess, io, tempfile
+import pypdf
+
+
+def find_soffice():
+    for n in ('soffice', 'libreoffice'):
+        p = shutil.which(n)
+        if p:
+            return p
+    for p in (r'C:\Program Files\LibreOffice\program\soffice.exe', r'C:\Program Files (x86)\LibreOffice\program\soffice.exe'):
+        if os.path.exists(p):
+            return p
+    return None
+
+
+def docx_to_pdf(docx, outdir, mode='auto', log=print):
+    """แปลงด้วย Microsoft Word (ถ้ามี) หรือ LibreOffice"""
+    os.makedirs(outdir, exist_ok=True)
+    out = os.path.join(outdir, os.path.splitext(os.path.basename(docx))[0] + '.pdf')
+    if os.path.exists(out):
+        os.remove(out)
+    if mode in ('auto', 'word') and sys.platform == 'win32':
+        try:
+            from docx2pdf import convert
+            log('  แปลงเป็น PDF ด้วย Microsoft Word ...')
+            convert(os.path.abspath(docx), os.path.abspath(out))
+            if os.path.exists(out):
+                return out
+        except Exception as e:
+            if mode == 'word':
+                raise
+            log('  (ใช้ Word ไม่ได้: %s) ลอง LibreOffice' % e)
+    so = find_soffice()
+    if not so:
+        raise RuntimeError('ไม่พบ Microsoft Word (docx2pdf) หรือ LibreOffice สำหรับแปลง docx -> pdf')
+    log('  แปลงเป็น PDF ด้วย LibreOffice ...')
+    prof = tempfile.mkdtemp(prefix='lo_prof_')
+    cmd = [so, '-env:UserInstallation=file://' + prof.replace('\\', '/') if os.name != 'nt' else
+           '-env:UserInstallation=file:///' + prof.replace('\\', '/'),
+           '--headless', '--convert-to', 'pdf', '--outdir', outdir, docx]
+    subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1500)
+    shutil.rmtree(prof, ignore_errors=True)
+    if not os.path.exists(out):
+        raise RuntimeError('แปลง PDF ไม่สำเร็จ: ' + docx)
+    return out
+
+
+def page_count(path):
+    return len(pypdf.PdfReader(path).pages)
+
+
+def page_size_cm(path):
+    r = pypdf.PdfReader(path)
+    b = r.pages[0].mediabox
+    return float(b.width) / 72 * 2.54, float(b.height) / 72 * 2.54
+
+
+def texts(path, pages=None):
+    r = pypdf.PdfReader(path)
+    n = len(r.pages)
+    out = []
+    for i in range(n):
+        if pages is not None and i not in pages:
+            out.append('')
+            continue
+        try:
+            out.append(r.pages[i].extract_text() or '')
+        except Exception:
+            out.append('')
+    return out
+
+
+STAMP_RE = re.compile(r'ห\s*น\s*[^\d\n]{0,14}?(\d{1,4})')
+
+
+def stamped_number(text):
+    m = STAMP_RE.search(text[:220])
+    return int(m.group(1)) if m else None
+
+
+def locate_codes(page_texts, codes):
+    """-> {code: (page_index, caption_date_tuple or None)} (พบครั้งแรก), และ dup list"""
+    found, dups = {}, []
+    pats = {c: re.compile(r'(?<![A-Za-z0-9.])' + re.escape(c) + r'(?![A-Za-z0-9])') for c in codes}
+    date_re = r'.{0,200}?\((\d{1,2})\s*/\s*(\d{1,2})\s*/\s*(\d{4})'
+    for i, t in enumerate(page_texts):
+        if not t:
+            continue
+        for c, pat in pats.items():
+            m = pat.search(t)
+            if not m:
+                continue
+            if c in found:
+                if found[c][0] != i:
+                    dups.append((c, found[c][0], i))
+                continue
+            dm = re.search(re.escape(c) + date_re, t, re.S)
+            found[c] = (i, (int(dm.group(1)), int(dm.group(2)), int(dm.group(3))) if dm else None)
+    return found, dups
+
+
+def render_stamp(src_pdf, page_idx, box_pt, scale=5):
+    """ตัดภาพบริเวณเลขหน้า (x0,top,x1,bottom หน่วย pt จากบนซ้าย) จาก PDF ที่ Word/LO สร้าง -> PIL image"""
+    import pypdfium2 as pdfium
+    doc = pdfium.PdfDocument(src_pdf)
+    page = doc[page_idx]
+    w, h = page.get_size()
+    x0, t, x1, b = box_pt
+    img = page.render(scale=scale, crop=(x0, h - b, w - x1, t)).to_pil()
+    doc.close()
+    return img
+
+
+def make_overlay(page_w, page_h, box_pt, img):
+    from reportlab.pdfgen import canvas
+    from reportlab.lib.utils import ImageReader
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=(page_w, page_h))
+    x0, t, x1, b = box_pt
+    c.setFillColorRGB(1, 1, 1)
+    c.setStrokeColorRGB(1, 1, 1)
+    c.rect(x0, page_h - b, x1 - x0, b - t, fill=1, stroke=0)
+    c.drawImage(ImageReader(img), x0, page_h - b, width=x1 - x0, height=b - t, mask='auto')
+    c.save()
+    buf.seek(0)
+    return pypdf.PdfReader(buf).pages[0]

@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>สร้างรายงานประจำเดือน</title>
+<link rel="icon" href="/logo.png">
+<style>
+:root{--ink:#1F2933;--mute:#52606D;--line:#E3E6EA;--bg:#F2F4F7;--red:#C2200F;--ok:#1B7F4B}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:'Noto Sans Thai','Leelawadee UI','Tahoma','Sarabun',system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button,input,select{font-family:inherit;color:inherit}
+header{height:44px;flex:none;display:flex;align-items:center;justify-content:space-between;background:#fff;border-bottom:1px solid var(--line);padding:0 0 0 14px}
+header .brand{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600}
+header img{height:26px;width:auto}
+header button{width:46px;height:44px;border:0;background:transparent;cursor:pointer}
+header button:hover{background:#FDECEA}
+main{flex:1;min-height:0;display:flex;justify-content:center}
+.view{display:none;width:100%;max-width:1100px;padding:28px;min-height:0}
+.view.on{display:flex}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:24px}
+#v1{gap:24px}
+#v1 .left{flex:1;min-width:0;display:flex;flex-direction:column;gap:20px}
+#v1 .right{width:320px;flex:none;display:flex;flex-direction:column;gap:20px}
+.drop{flex:1;min-height:200px;border:2px dashed #9AA5B1;border-radius:12px;background:#F7F8FA;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;transition:.15s;text-align:center;padding:12px}
+.drop.over{border-color:var(--red);background:#FDECEA}
+.drop .t{font-size:20px;font-weight:600}
+.btn{height:42px;padding:0 20px;border:1px solid #9AA5B1;border-radius:10px;background:#fff;font-size:15px;font-weight:500;cursor:pointer}
+.btn:hover{background:#F7F8FA}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:flex;align-items:center;gap:8px;height:36px;padding:0 14px 0 10px;border-radius:18px;font-size:14px;font-weight:500;background:#F2F4F7;color:#52606D}
+.chip.ok{background:#EAF5EE;color:#14532D}
+.chip.warn{background:#FEF3C7;color:#7C2D12;font-weight:600}
+.chip svg{flex:none}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mute)}
+select,input[type=text]{height:42px;border:1px solid #CBD2D9;border-radius:8px;padding:0 10px;font-size:15px;background:#fff;color:var(--ink);min-width:0}
+.row{display:flex;gap:12px}
+.tg{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;height:48px;border:2px solid var(--ink);border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;user-select:none}
+.tg input{width:18px;height:18px;accent-color:var(--ink)}
+.tg.off{border-color:#CBD2D9;color:var(--mute)}
+.go{margin-top:auto;height:56px;border:0;border-radius:12px;background:var(--red);color:#fff;font-size:18px;font-weight:600;cursor:pointer}
+.go:disabled{background:#CBD2D9;cursor:not-allowed}
+.center{flex:1;display:flex;align-items:center;justify-content:center}
+.center .card{padding:40px;display:flex;flex-direction:column;align-items:center;gap:24px}
+#v2 .card{width:560px;max-width:100%}
+#v3 .card{width:600px;max-width:100%;align-items:stretch}
+.bar{height:12px;border-radius:6px;background:var(--line);overflow:hidden;width:100%}
+.fill{height:12px;border-radius:6px;width:0;transition:width .6s ease;background:linear-gradient(90deg,#C2200F 0%,#EE6A5C 45%,#C2200F 90%);background-size:200% 100%;animation:sh 2.4s linear infinite}
+.meta{display:flex;justify-content:space-between;width:100%;font-size:15px;font-weight:600;margin-top:10px}
+.big{display:flex;gap:12px}
+.fbtn{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;height:112px;border:2px solid var(--ink);border-radius:12px;background:#fff;font-size:16px;font-weight:600;cursor:pointer}
+.fbtn:hover{background:#F7F8FA}
+.fbtn span.tag{width:48px;height:32px;border-radius:6px;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.warnbar{display:flex;align-items:center;gap:12px;height:52px;padding:0 8px 0 14px;border-radius:10px;background:#FEF3C7}
+.warnbar b{flex:1;font-size:15px;color:#7C2D12}
+.warnbar button{height:36px;padding:0 16px;border:1px solid #B45309;border-radius:8px;background:#fff;font-size:14px;font-weight:500;color:#7C2D12;cursor:pointer}
+.links{display:flex;justify-content:space-between}
+.links button{height:40px;padding:0 4px;border:0;background:transparent;font-size:15px;font-weight:500;text-decoration:underline;cursor:pointer}
+#err{display:none;flex-direction:column;align-items:center;gap:16px;text-align:center}
+#err p{margin:0;font-size:14px;color:var(--mute);word-break:break-word;max-width:100%}
+.hide{display:none!important}
+/* animation: เอกสารถูกเขียนบนปึกกระดาษ */
+@keyframes wr{0%,14%{transform:scaleX(0)}60%,100%{transform:scaleX(1)}}
+@keyframes fd{0%{opacity:0;transform:translate(0,-22px)}14%,100%{opacity:1;transform:translate(0,0)}}
+@keyframes sh{0%{background-position:200% 0}100%{background-position:-200% 0}}
+@keyframes fl{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes pn{0%,100%{transform:rotate(-8deg) translate(0,0)}50%{transform:rotate(-8deg) translate(10px,3px)}}
+.doc{animation:fl 3s ease-in-out infinite}
+.fd{animation:fd 2.8s ease-out infinite}
+.ln{transform-box:fill-box;transform-origin:left center;animation:wr 2.8s ease-in-out infinite}
+.l2{animation-delay:.5s}.l3{animation-delay:1s}.l4{animation-delay:1.5s}
+.pen{transform-box:fill-box;transform-origin:center;animation:pn 2.8s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.doc,.ln,.pen,.fill,.fd{animation:none}}
+@media (max-width:820px){#v1{flex-direction:column;overflow:auto}#v1 .right{width:auto}}
+</style>
+</head>
+<body>
+<header>
+<div class="brand"><img src="/logo.png" alt=""><span>สร้างรายงานประจำเดือน</span></div>
+<button id="quit" aria-label="ปิดโปรแกรม"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" stroke="#3E4C59" stroke-width="1.2" fill="none"/></svg></button>
+</header>
+<main>
+
+<!-- 1 เลือกไฟล์ -->
+<section id="v1" class="view on">
+<div class="left card">
+<div class="drop" id="drop">
+<svg id="dropIcon" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#52606D" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+<span class="t" id="dropText">ลากโฟลเดอร์มาวางที่นี่</span>
+<button class="btn" id="pick">เลือกโฟลเดอร์…</button>
+<input type="file" id="fallback" webkitdirectory multiple class="hide" aria-label="เลือกโฟลเดอร์">
+</div>
+<div class="chips" id="chips"></div>
+</div>
+<div class="right card">
+<div class="row">
+<label class="f" style="flex:1">เดือน<select id="month"></select></label>
+<label class="f" style="width:92px">ปี<select id="year"></select></label>
+</div>
+<label class="f">ฟอนต์<input type="text" id="font"></label>
+<div class="row" style="gap:10px">
+<label class="tg" id="tgW"><input type="checkbox" id="word" checked>Word</label>
+<label class="tg" id="tgP"><input type="checkbox" id="pdf" checked>PDF</label>
+</div>
+<button class="go" id="go" disabled>สร้างรายงาน</button>
+</div>
+</section>
+
+<!-- 2 กำลังทำ -->
+<section id="v2" class="view"><div class="center"><div class="card">
+<div id="busy" style="display:flex;flex-direction:column;align-items:center;gap:24px;width:100%">
+<svg class="doc" width="120" height="120" viewBox="0 0 120 120" fill="none" aria-hidden="true">
+<ellipse cx="60" cy="108" rx="30" ry="5" fill="#E3E6EA"/>
+<rect x="40" y="24" width="64" height="88" rx="8" fill="#fff" stroke="#CBD2D9" stroke-width="2.5"/>
+<rect x="36" y="20" width="64" height="88" rx="8" fill="#fff" stroke="#CBD2D9" stroke-width="2.5"/>
+<rect x="32" y="16" width="64" height="88" rx="8" fill="#fff" stroke="#9AA5B1" stroke-width="2.5"/>
+<g class="fd">
+<rect x="24" y="8" width="64" height="88" rx="8" fill="#fff" stroke="#9AA5B1" stroke-width="3"/>
+<rect x="24" y="8" width="64" height="16" rx="8" fill="#C2200F"/>
+<rect x="24" y="16" width="64" height="8" fill="#C2200F"/>
+<rect class="ln" x="36" y="38" width="40" height="5" rx="2.5" fill="#CBD2D9"/>
+<rect class="ln l2" x="36" y="52" width="32" height="5" rx="2.5" fill="#CBD2D9"/>
+<rect class="ln l3" x="36" y="66" width="40" height="5" rx="2.5" fill="#CBD2D9"/>
+<rect class="ln l4" x="36" y="80" width="24" height="5" rx="2.5" fill="#CBD2D9"/>
+</g>
+<g class="pen"><path d="M84 70l22-22 8 8-22 22-11 3z" fill="#1F2933"/><path d="M103 51l8 8" stroke="#fff" stroke-width="2"/></g>
+</svg>
+<span style="font-size:24px;font-weight:700">กำลังทำรายงาน</span>
+<div style="width:100%"><div class="bar"><div class="fill" id="fill"></div></div>
+<div class="meta"><span id="pages"></span><span id="pct">0%</span></div></div>
+<button class="btn" id="cancel">ยกเลิก</button>
+</div>
+<div id="err">
+<svg width="48" height="48" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l9 16H1L10 2z" fill="#B45309"/><path d="M10 8v4.5M10 15v.5" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
+<span style="font-size:22px;font-weight:700">ทำรายงานไม่สำเร็จ</span>
+<p id="errmsg"></p>
+<button class="btn" id="back">กลับ</button>
+</div>
+</div></div></section>
+
+<!-- 3 เสร็จแล้ว -->
+<section id="v3" class="view"><div class="center"><div class="card">
+<div style="display:flex;flex-direction:column;align-items:center;gap:12px">
+<svg width="56" height="56" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="10" fill="#1B7F4B"/><path d="M5.5 10.5l3 3 6-6.5" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<span style="font-size:24px;font-weight:700">เสร็จแล้ว</span>
+</div>
+<div class="big">
+<button class="fbtn" id="oWord"><span class="tag" style="background:#DCE8F8;color:#1D4E9E">DOCX</span>Word</button>
+<button class="fbtn" id="oPdf"><span class="tag" style="background:#FBE0DD;color:#A31B0E">PDF</span>PDF</button>
+</div>
+<div class="warnbar" id="warn"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" style="flex:none"><path d="M10 2l9 16H1L10 2z" fill="#B45309"/><path d="M10 8v4.5M10 15v.5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg><b id="warnTxt"></b><button id="oQa">ดู</button></div>
+<div class="links"><button id="oFolder">เปิดโฟลเดอร์</button><button id="again">ทำเดือนใหม่</button></div>
+</div></div></section>
+
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const api = (u, body) => fetch(u, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body||{})}).then(r => r.json());
+const CHECK = '<svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="10" fill="#1B7F4B"/><path d="M5.5 10.5l3 3 6-6.5" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const WARN = '<svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l9 16H1L10 2z" fill="#B45309"/><path d="M10 8v4.5M10 15v.5" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>';
+const DOT = '<svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="none" stroke="#9AA5B1" stroke-width="2"/></svg>';
+const CHIPS = [['water','ระดับน้ำ'],['rain','ปริมาณน้ำฝน'],['flood','น้ำท่วมถนน'],['flow','อัตราการไหล'],['tunnel','อุโมงค์'],['pump','สูบน้ำ'],['network','เครือข่าย'],['cm','งานซ่อม CM'],['signin','ลงชื่อ SCADA'],['website','เว็บไซต์'],['photos','รูปถ่าย']];
+let scan = null, timer = null;
+
+function show(v){ for (const id of ['v1','v2','v3']) $(id).classList.toggle('on', id === v); }
+function drawChips(){
+  $('chips').innerHTML = CHIPS.map(([k, label]) => {
+    let cls = '', ic = DOT, txt = label;
+    if (scan) {
+      if (k === 'photos') { const p = scan.photos; txt = 'รูปถ่าย ' + p.found + '/' + p.total; cls = p.found === p.total ? 'ok' : 'warn'; }
+      else { const ok = k in scan.systems ? scan.systems[k] : scan[k]; cls = ok ? 'ok' : 'warn'; }
+      ic = cls === 'ok' ? CHECK : WARN;
+    }
+    return '<div class="chip ' + cls + '">' + ic + txt + '</div>';
+  }).join('');
+  $('go').disabled = !(scan && scan.ok) || !($('word').checked || $('pdf').checked);
+}
+function applyScan(r){
+  scan = r;
+  if (r.month) $('month').value = r.month;
+  if (r.year) { if (![...$('year').options].some(o => +o.value === r.year)) $('year').add(new Option(r.year, r.year)); $('year').value = r.year; }
+  drawChips();
+  setDrop(false);
+}
+function setDrop(busy, text){
+  $('dropText').textContent = busy ? text : (scan ? 'วางเพิ่มหรือเลือกโฟลเดอร์ใหม่ได้' : 'ลากโฟลเดอร์มาวางที่นี่');
+  $('pick').disabled = busy;
+}
+
+// ---------- อัปโหลดไฟล์ที่ลากมาวาง (ไฟล์อยู่ในเครื่องนี้ ไม่ออกอินเทอร์เน็ต)
+const WANT = /\.(xlsx|xls|xlsm|pdf|docx)$/i;
+async function uploadAll(items){
+  items = items.filter(i => WANT.test(i.rel) && !/(^|\/)~\$/.test(i.rel));
+  if (!items.length) { setDrop(false); return; }
+  await api('/api/upload-begin');
+  let n = 0;
+  for (const it of items) {
+    setDrop(true, 'กำลังอ่านไฟล์… ' + (++n) + '/' + items.length);
+    await fetch('/api/upload?rel=' + encodeURIComponent(it.rel), {method:'PUT', body: it.file});
+  }
+  applyScan(await api('/api/scan-upload'));
+}
+function readEntries(dir){
+  return new Promise(res => { const out = [], rd = dir.createReader();
+    (function more(){ rd.readEntries(es => { if (!es.length) return res(out); out.push(...es); more(); }, () => res(out)); })(); });
+}
+async function walk(entry, acc){
+  if (entry.isFile) { await new Promise(r => entry.file(f => { acc.push({file:f, rel:entry.fullPath.replace(/^\//,'')}); r(); }, r)); }
+  else if (entry.isDirectory) { for (const e of await readEntries(entry)) await walk(e, acc); }
+}
+const drop = $('drop');
+['dragenter','dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', async e => {
+  setDrop(true, 'กำลังอ่านไฟล์…');
+  const acc = [];
+  const its = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  for (const en of its) await walk(en, acc);
+  uploadAll(acc);
+});
+$('pick').onclick = async () => {
+  setDrop(true, 'เลือกโฟลเดอร์ในหน้าต่างที่เปิดขึ้น…');
+  const r = await api('/api/pick');
+  if (r.unsupported) { setDrop(false); $('fallback').click(); }
+  else if (r.cancelled) setDrop(false);
+  else applyScan(r);
+};
+$('fallback').onchange = e => uploadAll([...e.target.files].map(f => ({file:f, rel:f.webkitRelativePath || f.name})));
+
+// ---------- เริ่มทำรายงาน
+for (const [id, tg] of [['word','tgW'],['pdf','tgP']]) $(id).onchange = () => { $(tg).classList.toggle('off', !$(id).checked); drawChips(); };
+$('go').onclick = async () => {
+  const r = await api('/api/start', {month:+$('month').value, year:+$('year').value, font:$('font').value, word:$('word').checked, pdf:$('pdf').checked});
+  if (r.error) { alert(r.error); return; }
+  $('busy').style.display = 'flex'; $('err').style.display = 'none';
+  $('fill').style.width = '0'; $('pct').textContent = '0%'; $('pages').textContent = '';
+  show('v2'); poll();
+};
+function poll(){
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    const j = await (await fetch('/api/progress')).json();
+    $('fill').style.width = j.pct + '%'; $('pct').textContent = j.pct + '%';
+    $('pages').textContent = j.pages_done ? j.pages_done + ' / ' + j.total + ' หน้า' : '';
+    if (j.status === 'running') return poll();
+    if (j.status === 'done') return finish(j.result);
+    if (j.status === 'cancelled') { show('v1'); return; }
+    if (j.status === 'error') { $('busy').style.display = 'none'; $('err').style.display = 'flex'; $('errmsg').textContent = j.error || ''; }
+  }, 700);
+}
+function finish(res){
+  $('oWord').classList.toggle('hide', !res.docx);
+  $('oPdf').classList.toggle('hide', !res.pdf);
+  $('warn').classList.toggle('hide', !res.issues);
+  $('warnTxt').textContent = 'ควรตรวจ ' + res.issues + ' รายการ';
+  show('v3');
+}
+$('cancel').onclick = () => api('/api/cancel');
+$('back').onclick = () => show('v1');
+for (const [id, what] of [['oWord','docx'],['oPdf','pdf'],['oQa','qa'],['oFolder','folder']]) $(id).onclick = () => api('/api/open', {what});
+$('again').onclick = async () => { await api('/api/reset'); scan = null; drawChips(); setDrop(false); show('v1'); };
+$('quit').onclick = async () => { await api('/api/quit'); window.close(); document.body.innerHTML = '<p style="padding:40px;font-size:18px">ปิดโปรแกรมแล้ว ปิดแท็บนี้ได้เลย</p>'; };
+
+(async () => {
+  const c = await (await fetch('/api/config')).json();
+  $('month').innerHTML = c.months.map((m, i) => '<option value="' + (i + 1) + '">' + m + '</option>').join('');
+  $('year').innerHTML = c.years.map(y => '<option>' + y + '</option>').join('');
+  $('month').value = c.month; $('year').value = c.year; $('font').value = c.font;
+  drawChips();
+  setInterval(() => api('/api/ping'), 5000);
+})();
+</script>
+</body>
+</html>

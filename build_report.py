@@ -1,0 +1,522 @@
+# -*- coding: utf-8 -*-
+"""
+สร้างรายงานสรุปผลการปฏิบัติงานบำรุงรักษาศูนย์ควบคุมระบบป้องกันน้ำท่วม กทม. ประจำเดือน
+  python build_report.py --input "D:\\งานเดือน\\พ.ย.69" --month 11 --year 2569
+
+อ่านข้อมูลจาก: ตาราง Excel (Water/Rain/Flood/Flow/Tunnel/Pump/Network), CM_*.xls, ลงชื่อปฏิบัติงาน*.xls
+และไฟล์ PDF รูปภาพที่ทำเองไว้ (โฟลเดอร์ รูปภาพ) แล้วออกเป็น Word + PDF ฉบับสมบูรณ์ พร้อมสารบัญและเลขหน้าอัตโนมัติ
+"""
+import argparse, os, re, sys, glob, shutil, time, datetime as dt
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import pypdf
+import config
+from config import CONFIG, SYSTEMS, NETWORK, CM_SYSTEMS, TH_MONTHS, TH_ABBR
+import datasrc, charts, pdfops
+from docgen import Builder, PH_TAG, MARGIN_WIDE
+
+PH_RE = re.compile(r'\[\[PHOTO:(\w+):(\d+)/(\d+)\]\]')
+PHOTO_KEYS = ['water', 'rain', 'flood', 'flow', 'tunnel', 'pump', 'network']
+KEY_WORDS = {'water': ['water'], 'rain': ['rain'], 'flood': ['flood'], 'flow': ['flow'], 'tunnel': ['tunnel'],
+             'pump': ['pump'], 'network': ['network', 'radar', 'server'], 'website': ['website', 'web']}
+
+
+def natural(s):
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r'(\d+)', s)]
+
+
+def discover_photos(folder, warn):
+    found = {k: [] for k in KEY_WORDS}
+    if not os.path.isdir(folder):
+        return found
+    for f in sorted(os.listdir(folder), key=natural):
+        p = os.path.join(folder, f)
+        ext = os.path.splitext(f)[1].lower()
+        if not os.path.isfile(p) or f.startswith('~$') or ext not in ('.pdf', '.docx'):
+            continue
+        low = f.lower()
+        hit = None
+        for k in ('website', 'network', 'water', 'rain', 'flood', 'flow', 'tunnel', 'pump', 'web'):
+            kk = 'website' if k == 'web' else k
+            for w in KEY_WORDS[kk]:
+                if w in low:
+                    hit = kk
+                    break
+            if hit:
+                break
+        if hit is None:
+            warn('ไฟล์ "%s" ในโฟลเดอร์รูปภาพ ไม่มีคำบอกระบบ (water/rain/flood/flow/tunnel/pump/network/website) -> ไม่ถูกนำมาใช้' % f)
+            continue
+        if ext == '.docx' and hit != 'website':
+            warn('"%s": รองรับ .docx เฉพาะ website -> ข้าม (ให้ export เป็น PDF ก่อน)' % f)
+            continue
+        found[hit].append(p)
+    return found
+
+
+def anchor_find(T, start, pred):
+    for i in range(start, len(T)):
+        if pred(T[i]):
+            return i
+    return None
+
+
+def analyze_layout(pdf, ctx):
+    """อ่าน PDF ที่ Word/LO สร้าง -> ตำแหน่งหน้าสำรอง, หัวข้อสำคัญ (เลขหน้าแบบรายงาน)"""
+    T = pdfops.texts(pdf)
+    AN = {}
+    ph = {}
+    for i, t in enumerate(T):
+        for m in re.finditer(r'\[\[A:(\w+)\]\]', t):
+            AN.setdefault(m.group(1), i)
+        for m in PH_RE.finditer(t):
+            ph.setdefault(m.group(1), []).append(i)
+    toc_pages = AN.get('body')
+    if toc_pages is None:
+        raise RuntimeError('ไม่พบหน้าแรกของเนื้อหารายงานใน PDF ที่แปลงมา')
+    g = lambda i: None if i is None else i - toc_pages + 1
+    A = {k: g(v) for k, v in AN.items() if k != 'body'}
+    return dict(toc_pages=toc_pages, ph=ph, A=A, total=len(T), texts=T)
+
+
+def network_anchors(net_texts, start):
+    """หาหน้าสำคัญในไฟล์ network.pdf (สำหรับสารบัญ)"""
+    norm = lambda s: re.sub(r'\s+', '', s)
+    out = {'cover': start}
+    i = anchor_find(net_texts, 0, lambda t: 'CEN.02' in t)
+    out['thon'] = start + (i if i is not None else 4)
+    out['center'] = out['thon'] + 1
+    j = anchor_find(net_texts, (i + 2) if i is not None else 0, lambda t: 'ตรวจสอบเครื่องแม' in norm(t))
+    out['server'] = start + (j if j is not None else (i + 2 if i is not None else 6))
+    return out
+
+
+def count_cm(cm, warn):
+    counts = datasrc.cm_counts(cm['rows'], warn)
+    return counts, sum(sum(v.values()) for v in counts.values())
+
+
+def make_charts(ctx, workdir):
+    os.makedirs(workdir, exist_ok=True)
+    cats, plan, act, closed = [], [], [], []
+    for s in SYSTEMS:
+        t = ctx['tabs'].get(s['key'])
+        rows = t['rows'] if t else []
+        cats.append(s['chart'])
+        plan.append(len(rows))
+        act.append(sum(1 for r in rows if r['date']))
+        closed.append(sum(1 for r in rows if r['closed']))
+    net = ctx['network']
+    gen = [r for r in net if r['code'].lower().startswith('generator')]
+    oth = [r for r in net if not r['code'].lower().startswith('generator')]
+    for nm, rows in (('Network', oth), ('Generator', gen)):
+        cats.append(nm)
+        plan.append(len(rows))
+        act.append(sum(1 for r in rows if r['date']))
+        closed.append(sum(1 for r in rows if r['closed']))
+    ctx['pm_stats'] = dict(cats=cats, plan=plan, actual=act, closed=closed)
+    p = os.path.join(workdir, 'chart1.png')
+    charts.chart_pm(p, 'การสรุปจำนวนการปฏิบัติงานบำรุงรักษาเชิงป้องกัน\nประจำเดือน %s %d' % (ctx['month_name'], ctx['be_year']),
+                    cats, plan, act, closed)
+    ctx['chart_pm'] = p
+    cmc = {}
+    if ctx['cm_counts'] is not None:
+        tot = [sum(ctx['cm_counts'][k].values()) for k, *_ in CM_SYSTEMS]
+        p = os.path.join(workdir, 'cm_total.png')
+        charts.chart_single(p, 'การสรุปจำนวนงานบำรุงรักษาเชิงแก้ไขปรับปรุง\nประจำเดือน %s %d' % (ctx['month_name'], ctx['be_year']),
+                            [n for _, n, _, _ in CM_SYSTEMS], tot, 'CM')
+        cmc['_total'] = p
+        for key, _, title, cats_ in CM_SYSTEMS:
+            p = os.path.join(workdir, 'cm_%s.png' % key)
+            charts.chart_single(p, title, cats_, [ctx['cm_counts'][key].get(c, 0) for c in cats_], key if key != 'pump' else 'Pump')
+            cmc[key] = p
+    ctx['cm_charts'] = cmc
+
+
+def toc_entries(ctx, A, pages):
+    pg = lambda k: pages.get(k)
+    E = [(CONFIG['toc_main_title'], 1, 'h'),
+         ('1.การปฏิบัติงานซ่อมบำรุงเชิงป้องกัน (Preventive Maintenance)', 1, 'h'),
+         ('2.งานซ่อมบำรุงเชิงแก้ไขและปรับปรุง (Corrective Maintenance)', pg('cm'), 'h'),
+         ('ภาคผนวก', None, 'n'),
+         ('ผนวก ก.เอกสารการซ่อมบำรุงเชิงป้องกัน', pg('appx_a'), 'h')]
+    for s in SYSTEMS:
+        if ('cover_' + s['key']) in pages or ctx['tabs'].get(s['key']):
+            E.append((s['toc'], pg('cover_' + s['key']), 'i'))
+    if ctx['photo_n'].get('network'):
+        E += [('ระบบเชื่อมโยงเครือข่ายสถานีเรดาร์ อุปกรณ์ศูนย์ปฏิบัติการป้องกันน้ำท่วม กทม.2', pg('net_cover'), 'i'),
+              ('ศูนย์ควบคุมระบบป้องกันน้ำท่วมฝั่งธนบุรี', pg('net_thon'), 'i'),
+              ('รายงานบำรุงรักษาศูนย์ควบคุมระบบป้องกันน้ำท่วม สำนักการระบายน้ำ', pg('net_center'), 'i'),
+              ('รายงานตรวจสอบเครื่องแม่ข่ายและอุปกรณ์ ภายในศูนย์ป้องกันน้ำท่วม', pg('net_server'), 'i')]
+    E.append(('ผนวก ข เอกสารประกอบการปฏิบัติงานซ่อมบำรุงเชิงแก้ไขและปรับปรุง', pg('appx_b'), 'h'))
+    if ctx['cm']:
+        E.append(('สรุปผลการดำเนินงานซ่อมบำรุงเชิงแก้ไขและปรับปรุง', pg('cm_cover'), 'i'))
+    E.append(('สรุปผลการดำเนินงานปรับปรุง Website', pg('web_cover'), 'i'))
+    if ctx['signin']:
+        E.append(('เวลาเข้าปฏิบัติงานของพนักงาน ประจำศูนย์ป้องกันน้ำท่วม กรุงเทพมหานคร', pg('time_cover'), 'h'))
+    E.append(('รับรองการชำระค่าบริการฯ ตามขอบเขตงาน ข้อ 5.17', pg('cert'), 'h'))
+    return E
+
+
+def build_docx(ctx, path):
+    b = Builder(ctx)
+    b.toc(ctx['toc'])
+    b.new_section(False, start_number=1)
+    b.body_pm()
+    if ctx['cm']:
+        b.body_cm()
+    b.cover(['ผนวก ก.', 'เอกสารการงานบำรุงรักษาเชิงป้องกัน', '(Preventive Maintenance)'], anchor='appx_a')
+    for s in SYSTEMS:
+        info = ctx['tabs'].get(s['key'])
+        if not info:
+            continue
+        b.cover(['สรุปผลการดำเนินงานบำรุงรักษา', 'Preventive Maintenance', s['cover']], anchor='cover_' + s['key'])
+        b.new_section(True)
+        b.sheet_table(info, s['key'])
+        b.new_section(False)
+        n = ctx['photo_n'].get(s['key'], 0)
+        if n:
+            b.placeholder(s['key'], n, s['cover'])
+    if ctx['photo_n'].get('network'):
+        b.placeholder('network', ctx['photo_n']['network'], 'ระบบเชื่อมโยงเครือข่าย / ศูนย์ควบคุม / เครื่องแม่ข่าย')
+    b.cover(['ผนวก ข.', 'เอกสารการซ่อมบำรุงรักษาเชิงแก้ไขปรับปรุง'], anchor='appx_b')
+    if ctx['cm']:
+        b.cover(['สรุปผลการดำเนินงานบำรุงรักษา', 'Corrective Maintenance'], anchor='cm_cover')
+        b.new_section(False, margins=MARGIN_WIDE)
+        b.cm_table(ctx['cm']['rows'])
+        b.new_section(False)
+    b.cover(['สรุปผลการดำเนินงานปรับปรุง Website'], anchor='web_cover')
+    if ctx['photo_n'].get('website'):
+        b.placeholder('website', ctx['photo_n']['website'], 'สรุปการปรับปรุง Website')
+    if ctx['signin']:
+        b.cover(['เวลาเข้าปฏิบัติงานของพนักงาน', 'ประจำศูนย์ป้องกันน้ำท่วม กรุงเทพมหานคร'], anchor='time_cover')
+        b.signin(ctx['signin'])
+    b.certificate()
+    b.save(path)
+
+
+class Cancelled(Exception):
+    pass
+
+
+def app_dirs():
+    """(โฟลเดอร์ที่เก็บ assets, โฟลเดอร์ที่เก็บ config.json)"""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if getattr(sys, 'frozen', False):
+        return getattr(sys, '_MEIPASS', here), os.path.dirname(sys.executable)
+    return here, here
+
+
+def main():
+    ap = argparse.ArgumentParser(description='สร้างรายงานประจำเดือน (Word + PDF)')
+    ap.add_argument('--input', required=True, help='โฟลเดอร์ข้อมูลของเดือน (มี ตาราง Excel, CM_*.xls, ลงชื่อปฏิบัติงาน*.xls, รูปภาพ)')
+    ap.add_argument('--month', type=int, required=True, help='เดือน 1-12')
+    ap.add_argument('--year', type=int, required=True, help='ปี พ.ศ. เช่น 2569')
+    ap.add_argument('--output', default=None, help='โฟลเดอร์ผลลัพธ์ (ค่าเริ่มต้น <input>/ผลลัพธ์)')
+    ap.add_argument('--photos', default=None, help='โฟลเดอร์ PDF รูปภาพ (ค่าเริ่มต้น <input>/รูปภาพ)')
+    ap.add_argument('--converter', default='auto', choices=['auto', 'word', 'libreoffice'])
+    ap.add_argument('--docx-only', action='store_true', help='สร้างเฉพาะ Word (ไม่ทำ PDF)')
+    ap.add_argument('--font', default=None, help='ชื่อฟอนต์ในรายงาน (ค่าเริ่มต้น TH Sarabun New)')
+    args = ap.parse_args()
+    run(args.input, args.month, args.year, output=args.output, photos=args.photos, converter=args.converter,
+        docx_only=args.docx_only, font=args.font)
+
+
+def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_only=False, font=None,
+        want_docx=True, want_pdf=True, progress=None, log=print, cancel=None):
+    """สร้างรายงาน คืน dict(docx, pdf, qa, out, issues) ; progress(pct, total_pages=None) ; cancel() -> bool"""
+    def P(pct, **kw):
+        if cancel and cancel():
+            raise Cancelled()
+        if progress:
+            progress(pct, **kw)
+    class _A:  # ให้โค้ดเดิมที่อ้าง args.xxx ใช้ต่อได้
+        pass
+    args = _A()
+    args.input, args.month, args.year, args.output, args.photos = input_dir, month, be, output, photos
+    args.converter, args.docx_only = converter, docx_only
+    print = log
+    base, cfg_dir = app_dirs()
+    config.load_config(cfg_dir)
+    if font:
+        CONFIG['font'] = font
+    extra = []
+    for d in (os.path.join(cfg_dir, 'fonts'), os.path.join(base, 'fonts')):
+        extra += sorted(glob.glob(os.path.join(d, '*.ttf')) + glob.glob(os.path.join(d, '*.otf')))
+    CONFIG['font_files'] = extra + list(CONFIG['font_files'])
+    P(1)
+    warns = []
+    def warn(m):
+        warns.append(m)
+        print('  ! ' + m)
+    t0 = time.time()
+    inp = os.path.abspath(args.input)
+    out = os.path.abspath(args.output or os.path.join(inp, 'ผลลัพธ์'))
+    work = os.path.join(out, '_work')
+    os.makedirs(work, exist_ok=True)
+    tdir = os.path.join(inp, 'ตาราง Excel')
+    if not os.path.isdir(tdir):
+        tdir = inp
+    pdir = args.photos or os.path.join(inp, 'รูปภาพ')
+    month_name = TH_MONTHS[month - 1]
+    print('== รายงานประจำเดือน %s %d ==' % (month_name, be))
+
+    # ---------- 1) ข้อมูล
+    print('[1/6] อ่านข้อมูล Excel')
+    tabs = datasrc.load_system_tables(tdir, SYSTEMS, month, be, warn)
+    network = datasrc.load_network(tdir, month, be, warn)
+    cm = datasrc.load_cm(inp, month, warn)
+    signin = datasrc.load_signin(inp, month, be, warn)
+    for k, t in tabs.items():
+        print('   %-7s %4d สถานี  (%s)' % (k, len(t['rows']), os.path.basename(t['path'])))
+    cm_c, cm_total = (count_cm(cm, warn) if cm else (None, 0))
+    if cm:
+        print('   CM     %4d งาน   (%s)' % (cm_total, os.path.basename(cm['path'])))
+
+    P(9)
+    # ---------- 2) PDF รูปภาพ
+    print('[2/6] ตรวจไฟล์ PDF รูปภาพ  (%s)' % pdir)
+    photos = discover_photos(pdir, warn)
+    web_pdf = None
+    if photos['website']:
+        w = photos['website'][0]
+        if w.lower().endswith('.docx'):
+            web_pdf = pdfops.docx_to_pdf(w, os.path.join(work, 'web'), args.converter)
+        else:
+            web_pdf = w
+    photo_pages = {}     # key -> list of (file, page_idx)
+    photo_n = {}
+    for k in PHOTO_KEYS:
+        lst = []
+        for f in photos[k]:
+            lst += [(f, i) for i in range(pdfops.page_count(f))]
+        photo_pages[k] = lst
+        photo_n[k] = len(lst)
+        if lst:
+            print('   %-8s %4d หน้า  (%d ไฟล์)' % (k, len(lst), len(photos[k])))
+    if web_pdf:
+        photo_pages['website'] = [(web_pdf, i) for i in range(pdfops.page_count(web_pdf))]
+        photo_n['website'] = len(photo_pages['website'])
+        print('   website  %4d หน้า' % photo_n['website'])
+    else:
+        photo_n['website'] = 0
+        warn('ไม่พบไฟล์ website (PDF/DOCX) -> ข้ามส่วนสรุปการปรับปรุง Website')
+    for s in SYSTEMS:
+        if s['key'] in tabs and not photo_n.get(s['key']):
+            warn('ไม่พบ PDF รูปภาพของระบบ %s -> ไม่มีหน้ารูปภาพ และคอลัมน์ "หน้า" ว่าง' % s['key'])
+
+    paper = pdfops.page_size_cm(next((f for k in PHOTO_KEYS for f in photos[k]), None)) if any(photos[k] for k in PHOTO_KEYS) else (21.0, 29.7)
+    print('   ขนาดกระดาษ (ตามไฟล์รูปภาพ): %.2f x %.2f ซม.' % paper)
+
+    # ข้อความของ PDF รูปภาพ -> หาหน้าของแต่ละสถานี
+    P(14)
+    print('[3/6] หาหน้าของแต่ละสถานีใน PDF รูปภาพ')
+    ph_texts = {}
+    found = {}
+    qa_date = []
+    qa_missing = []
+    for k in PHOTO_KEYS:
+        if not photo_pages[k]:
+            continue
+        T = []
+        for f in photos[k]:
+            T += pdfops.texts(f)
+        ph_texts[k] = T
+    for s in SYSTEMS:
+        k = s['key']
+        if k not in tabs or k not in ph_texts:
+            continue
+        codes = [r['code'] for r in tabs[k]['rows']]
+        f, dups = pdfops.locate_codes(ph_texts[k], codes)
+        found[k] = f
+        for c, a, b in dups:
+            warn('%s: รหัส %s พบซ้ำในหน้า %d และ %d ของ PDF (ใช้หน้าแรก)' % (k, c, a + 1, b + 1))
+        for r in tabs[k]['rows']:
+            if r['code'] not in f:
+                qa_missing.append((k, r['code'], r['name']))
+            elif r['date'] and f[r['code']][1]:
+                d, m_, y = f[r['code']][1]
+                if (d, m_) != (r['date'].day, r['date'].month):
+                    qa_date.append((k, r['code'], datasrc.fmt_date(r['date']), '%d/%d/%d' % (d, m_, y)))
+    net_hint = {}
+    if 'network' in ph_texts and network:
+        T = ph_texts['network']
+        for r in network:
+            idx = None
+            h = r.get('hint')
+            if isinstance(h, (int, float)):
+                idx = int(h) - 1
+            else:
+                key = (h if isinstance(h, str) and h else r['code'])
+                idx = anchor_find(T, 0, lambda t, key=key: key in t)
+            if idx is not None:
+                net_hint[r['code']] = idx
+            else:
+                qa_missing.append(('network', r['code'], r['name']))
+
+    P(32)
+    # ---------- 3) กราฟ + ctx
+    print('[4/6] สร้างกราฟ')
+    logo = os.path.join(base, 'assets', 'logo.jpeg')
+    ctx = dict(month=month, be_year=be, month_name=month_name, tabs=tabs, network=network, cm=cm, cm_counts=cm_c,
+               cm_total=cm_total, signin=signin, photo_n=photo_n, logo=logo, paper_cm=paper,
+               station_pages={}, toc=[], period_text='')
+    last_day = __import__('calendar').monthrange(be - 543, month)[1]
+    ctx['period_text'] = '1 %s %d – %d %s %d' % (month_name, be, last_day, month_name, be)
+    make_charts(ctx, os.path.join(work, 'charts'))
+    charts.setup_font(CONFIG['font_files'])
+    P(38)
+
+    # ---------- 4) docx 2 รอบ: รอบแรกวัดตำแหน่งหน้า รอบสองใส่เลขหน้าจริง
+    stem = 'รายงานประจำเดือน %s %02d' % (TH_ABBR[month - 1], be % 100)
+    docx_path = os.path.join(out, stem + '.docx')
+    pages = {}
+    prev_sig = None
+    lay = None
+    for rnd in (1, 2, 3):
+        P(38 + (rnd - 1) * 14, total_pages=(lay or {}).get('total'))
+        print('[5/6] สร้าง Word รอบที่ %d' % rnd)
+        ctx['toc'] = toc_entries(ctx, {}, pages)
+        build_docx(ctx, docx_path)
+        if args.docx_only and rnd == 1:
+            print('  (docx-only) ไม่คำนวณเลขหน้า')
+            break
+        pdf_base = pdfops.docx_to_pdf(docx_path, os.path.join(work, 'base'), args.converter)
+        P(38 + (rnd - 1) * 14 + 9)
+        lay = analyze_layout(pdf_base, ctx)
+        A, ph, tp = lay['A'], lay['ph'], lay['toc_pages']
+        g = lambda i: i - tp + 1
+        for k in PHOTO_KEYS + ['website']:
+            if photo_n.get(k) and len(ph.get(k, [])) != photo_n[k]:
+                raise RuntimeError('หน้าสำรองของ %s ไม่ครบ (%d/%d)' % (k, len(ph.get(k, [])), photo_n[k]))
+        # เลขหน้าของสถานี
+        sp = {}
+        for s in SYSTEMS:
+            k = s['key']
+            if k in found and ph.get(k):
+                for code, (i, _) in found[k].items():
+                    sp[code] = g(ph[k][i])
+        if 'network' in ph:
+            for code, i in net_hint.items():
+                sp[code] = g(ph['network'][i])
+        ctx['station_pages'] = sp
+        pages = {k: v for k, v in A.items() if v}
+        if 'network' in ph:
+            na = network_anchors(ph_texts.get('network', ['']), g(ph['network'][0]))
+            pages.update(net_cover=na['cover'], net_thon=na['thon'], net_center=na['center'], net_server=na['server'])
+        sig = (tuple(sorted(pages.items())), tuple((k, v[0]) for k, v in sorted(ph.items())), lay['total'])
+        print('   จำนวนหน้ารวม %d หน้า (สารบัญ %d หน้า + เนื้อหา %d หน้า)' % (lay['total'], tp, lay['total'] - tp))
+        P(38 + (rnd - 1) * 14 + 13, total_pages=lay['total'])
+        if sig == prev_sig:
+            break
+        prev_sig = sig
+    if args.docx_only:
+        print('เสร็จ (เฉพาะ Word): ' + docx_path)
+        return dict(docx=docx_path, pdf=None, qa=None, out=out, issues=len(warns))
+
+    # ---------- 5) ประกอบ PDF สุดท้าย
+    P(80, total_pages=lay['total'])
+    print('[6/6] ประกอบ PDF ฉบับสมบูรณ์')
+    final_pdf = os.path.join(out, stem + '.pdf')
+    restamped = assemble(pdf_base, final_pdf, lay, photo_pages, ph_texts)
+    # ---------- รายงานตรวจสอบ
+    write_qa(os.path.join(out, 'รายงานตรวจสอบ.txt'), ctx, tabs, lay, pages, qa_missing, qa_date, restamped, warns, photo_n)
+    shutil.rmtree(work, ignore_errors=True)
+    P(99)
+    if not want_docx:
+        try:
+            os.remove(docx_path)
+        except OSError:
+            pass
+    if not want_pdf:
+        try:
+            os.remove(final_pdf)
+        except OSError:
+            pass
+    issues = len(warns) + (1 if qa_missing else 0) + (1 if qa_date else 0)
+    print('\nเสร็จใน %.0f วินาที' % (time.time() - t0))
+    print('  Word : ' + docx_path)
+    print('  PDF  : ' + final_pdf)
+    print('  ตรวจสอบ: ' + os.path.join(out, 'รายงานตรวจสอบ.txt'))
+    P(100)
+    return dict(docx=docx_path if want_docx else None, pdf=final_pdf if want_pdf else None,
+                qa=os.path.join(out, 'รายงานตรวจสอบ.txt'), out=out, issues=issues, pages=lay['total'])
+
+
+def assemble(pdf_base, final_pdf, lay, photo_pages, ph_texts):
+    ph, tp = lay['ph'], lay['toc_pages']
+    slot = {}   # base page idx -> (key, k)
+    for key, idxs in ph.items():
+        for k, i in enumerate(idxs):
+            slot[i] = (key, k)
+    readers = {}
+    def R(path):
+        if path not in readers:
+            readers[path] = pypdf.PdfReader(path)
+        return readers[path]
+    base = R(pdf_base)
+    w = pypdf.PdfWriter()
+    restamped = []
+    stamp_cache = {}
+    for i in range(len(base.pages)):
+        if i not in slot:
+            w.add_page(base.pages[i])
+            continue
+        key, k = slot[i]
+        f, pi = photo_pages[key][k]
+        pg = R(f).pages[pi]
+        expect = i - tp + 1
+        printed = pdfops.stamped_number(ph_texts.get(key, [''] * 0)[k] if key in ph_texts else '') if key in ph_texts else None
+        if key == 'website' or printed is None or printed != expect:
+            if printed != expect and not (key == 'website' and printed is None):
+                pass
+        need = (printed is not None and printed != expect)
+        if key == 'website' and printed is None:
+            need = False
+        if need:
+            pw, ph_ = float(pg.mediabox.width), float(pg.mediabox.height)
+            box = (pw - 175, 17, pw - 55, 47)
+            if expect not in stamp_cache:
+                stamp_cache[expect] = pdfops.render_stamp(pdf_base, i, box)
+            ov = pdfops.make_overlay(pw, ph_, box, stamp_cache[expect])
+            pg.merge_page(ov)
+            restamped.append((key, printed, expect))
+        w.add_page(pg)
+    w.add_metadata({'/Title': os.path.splitext(os.path.basename(final_pdf))[0]})
+    with open(final_pdf, 'wb') as fh:
+        w.write(fh)
+    return restamped
+
+
+def write_qa(path, ctx, tabs, lay, pages, missing, datemis, restamped, warns, photo_n):
+    L = []
+    L.append('รายงานตรวจสอบการสร้างรายงานประจำเดือน %s %d   (สร้างเมื่อ %s)' % (ctx['month_name'], ctx['be_year'], dt.datetime.now().strftime('%d/%m/%Y %H:%M')))
+    L.append('จำนวนหน้ารวมของรายงาน (ไม่นับสารบัญ): %d หน้า' % (lay['total'] - lay['toc_pages']))
+    L.append('\n== ตำแหน่งหน้าในสารบัญ ==')
+    for k, v in sorted(pages.items(), key=lambda kv: kv[1]):
+        L.append('  %-14s หน้า %d' % (k, v))
+    L.append('\n== สรุปงานป้องกัน (กราฟที่ 1) ==')
+    st = ctx['pm_stats']
+    for c, p, a, cl in zip(st['cats'], st['plan'], st['actual'], st['closed']):
+        L.append('  %-14s Plan %4d  Actual %4d  ปิดระบบ %3d' % (c, p, a, cl))
+    L.append('\n== สถานีที่ไม่พบรหัสในไฟล์ PDF รูปภาพ (%d) ==' % len(missing))
+    for k, c, n in missing:
+        L.append('  [%s] %s  %s' % (k, c, n))
+    L.append('\n== วันที่ใน Excel ไม่ตรงกับวันที่ในคำบรรยายรูป (%d) ==' % len(datemis))
+    for k, c, a, b in datemis:
+        L.append('  [%s] %s  Excel=%s  รูป=%s' % (k, c, a, b))
+    L.append('\n== หน้าของ PDF รูปภาพที่เลขหน้าไม่ตรงและถูกประทับเลขใหม่ (%d) ==' % len(restamped))
+    cnt = {}
+    for key, old, new in restamped:
+        cnt.setdefault(key, []).append((old, new))
+    for key, lst in cnt.items():
+        L.append('  %s: %d หน้า (เช่น %s -> %s)' % (key, len(lst), lst[0][0], lst[0][1]))
+    L.append('\n== คำเตือนระหว่างประมวลผล (%d) ==' % len(warns))
+    for w in warns:
+        L.append('  ' + w)
+    with open(path, 'w', encoding='utf-8-sig') as f:
+        f.write('\n'.join(L) + '\n')
+
+
+if __name__ == '__main__':
+    main()
