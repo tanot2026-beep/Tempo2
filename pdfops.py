@@ -15,12 +15,49 @@ def find_soffice():
     return None
 
 
+_NOWIN = 0x08000000 if sys.platform == 'win32' else 0   # ไม่เปิดหน้าต่างดำ
+
+
+_PS = r"""
+$ErrorActionPreference = 'Stop'
+$w = New-Object -ComObject Word.Application
+$w.Visible = $false
+$w.DisplayAlerts = 0
+try {
+  $d = $w.Documents.Open($env:AMR_IN, $false, $true)
+  $d.ExportAsFixedFormat($env:AMR_OUT, 17)
+  $d.Close(0)
+} finally { $w.Quit() }
+"""
+
+
+def _word_via_powershell(docx, out):
+    """เรียก Microsoft Word ผ่าน PowerShell (มีในทุกเครื่อง Windows) ไม่ต้องพึ่งไลบรารีเพิ่ม"""
+    fd, ps = tempfile.mkstemp(suffix='.ps1')
+    with os.fdopen(fd, 'w', encoding='utf-8-sig') as f:
+        f.write(_PS)
+    env = dict(os.environ, AMR_IN=os.path.abspath(docx), AMR_OUT=os.path.abspath(out))
+    try:
+        r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps],
+                           env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1500, creationflags=_NOWIN)
+    finally:
+        try:
+            os.remove(ps)
+        except OSError:
+            pass
+    if r.returncode != 0 or not os.path.exists(out):
+        msg = (r.stderr or r.stdout or b'').decode('utf-8', 'replace').strip().splitlines()
+        raise RuntimeError(msg[0][:160] if msg else 'exit %s' % r.returncode)
+    return True
+
+
 def docx_to_pdf(docx, outdir, mode='auto', log=print):
     """แปลงด้วย Microsoft Word (ถ้ามี) หรือ LibreOffice"""
     os.makedirs(outdir, exist_ok=True)
     out = os.path.join(outdir, os.path.splitext(os.path.basename(docx))[0] + '.pdf')
     if os.path.exists(out):
         os.remove(out)
+    errors = []
     if mode in ('auto', 'word') and sys.platform == 'win32':
         try:
             from docx2pdf import convert
@@ -29,18 +66,24 @@ def docx_to_pdf(docx, outdir, mode='auto', log=print):
             if os.path.exists(out):
                 return out
         except Exception as e:
-            if mode == 'word':
-                raise
-            log('  (ใช้ Word ไม่ได้: %s) ลอง LibreOffice' % e)
+            errors.append('docx2pdf: %s' % e)
+        try:
+            if _word_via_powershell(docx, out):
+                return out
+        except Exception as e:
+            errors.append('PowerShell/Word: %s' % e)
+        if mode == 'word':
+            raise RuntimeError('แปลงด้วย Word ไม่ได้ (' + '; '.join(errors) + ')')
     so = find_soffice()
     if not so:
-        raise RuntimeError('ไม่พบ Microsoft Word (docx2pdf) หรือ LibreOffice สำหรับแปลง docx -> pdf')
+        raise RuntimeError('แปลงเป็น PDF ไม่ได้: ไม่พบ LibreOffice' + (' และใช้ Word ไม่สำเร็จ (' + '; '.join(errors) + ')' if errors else ' / Microsoft Word'))
     log('  แปลงเป็น PDF ด้วย LibreOffice ...')
     prof = tempfile.mkdtemp(prefix='lo_prof_')
     cmd = [so, '-env:UserInstallation=file://' + prof.replace('\\', '/') if os.name != 'nt' else
            '-env:UserInstallation=file:///' + prof.replace('\\', '/'),
            '--headless', '--convert-to', 'pdf', '--outdir', outdir, docx]
-    subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1500)
+    subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1500,
+                   creationflags=_NOWIN)
     shutil.rmtree(prof, ignore_errors=True)
     if not os.path.exists(out):
         raise RuntimeError('แปลง PDF ไม่สำเร็จ: ' + docx)
