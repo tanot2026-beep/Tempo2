@@ -16,7 +16,7 @@ WORK_ROOT = os.path.join(tempfile.gettempdir(), 'amr_report_app')
 UPLOAD_DIR = os.path.join(WORK_ROOT, 'upload')
 
 LOCK = threading.Lock()
-S = dict(source=None, picked=None, scan=None, job=None, last_ping=time.time(), cancel=False)
+S = dict(browser=None, source=None, picked=None, scan=None, job=None, last_ping=time.time(), cancel=False)
 JOB = dict(status='idle', pct=0, total=None, stage='', result=None, error=None)
 
 
@@ -100,6 +100,36 @@ def start_job(opt):
             shutil.rmtree(stage, ignore_errors=True)
     threading.Thread(target=worker, daemon=True).start()
     return None
+
+
+def find_app_browser():
+    """หา Edge / Chrome ในเครื่อง เพื่อเปิดเป็นหน้าต่างโปรแกรม (ไม่มีแถบที่อยู่/แท็บ)"""
+    cands = []
+    if sys.platform.startswith('win'):
+        roots = [os.environ.get(k) for k in ('ProgramFiles(x86)', 'ProgramFiles', 'LOCALAPPDATA')]
+        for r in filter(None, roots):
+            cands += [os.path.join(r, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+                      os.path.join(r, 'Google', 'Chrome', 'Application', 'chrome.exe')]
+    elif sys.platform == 'darwin':
+        cands = ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+                 '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge']
+    else:
+        cands = [shutil.which(x) for x in ('google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge')]
+    return next((c for c in cands if c and os.path.exists(c)), None)
+
+
+def open_app_window(url):
+    """เปิดเป็นหน้าต่างของโปรแกรม; คืน Popen (ปิดหน้าต่าง = ปิดโปรแกรม) หรือ None"""
+    exe = find_app_browser()
+    if not exe:
+        return None
+    prof = os.path.join(WORK_ROOT, 'browser_profile')
+    os.makedirs(prof, exist_ok=True)
+    try:
+        return subprocess.Popen([exe, '--app=' + url, '--window-size=1100,780', '--user-data-dir=' + prof,
+                                 '--no-first-run', '--no-default-browser-check'])
+    except OSError:
+        return None
 
 
 class H(BaseHTTPRequestHandler):
@@ -202,6 +232,12 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {'ok': True})
             if u.path == '/api/quit':
                 self._send(200, {'ok': True})
+                b = S.get('browser')
+                if b:
+                    try:
+                        b.terminate()
+                    except OSError:
+                        pass
                 threading.Thread(target=lambda: (time.sleep(0.3), os._exit(0)), daemon=True).start()
                 return
         except Exception as e:      # noqa
@@ -235,6 +271,13 @@ def main():
     if a.no_open:
         while True:
             time.sleep(3600)
+    proc = open_app_window(url)
+    if proc:
+        S['browser'] = proc
+        proc.wait()               # ปิดหน้าต่าง = ปิดโปรแกรม (ถ้าไม่มีงานค้าง)
+        while JOB['status'] == 'running':
+            time.sleep(2)
+        os._exit(0)
     try:
         import webview            # ถ้าติดตั้ง pywebview ไว้จะเป็นหน้าต่างของโปรแกรมเอง
         webview.create_window('สร้างรายงานประจำเดือน', url, width=1100, height=760, min_size=(900, 640))
