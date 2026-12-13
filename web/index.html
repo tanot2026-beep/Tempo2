@@ -24,18 +24,35 @@ main{flex:1;min-height:0;display:flex;justify-content:center}
 #v1 .left{flex:1;min-width:0;display:flex;flex-direction:column;gap:20px}
 #v1 .right{width:320px;flex:none;display:flex;flex-direction:column;gap:20px}
 .drop{flex:1;min-height:200px;border:2px dashed #9AA5B1;border-radius:12px;background:#F7F8FA;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;transition:.15s;text-align:center;padding:12px}
-.drop.over{border-color:var(--red);background:#FDECEA}
+.drop:hover{border-color:#52606D}
+.drop.over{border-color:var(--red);background:#FDECEA;transform:scale(1.005)}
+.drop.mini{flex:none;min-height:0;flex-direction:row;justify-content:space-between;gap:14px;padding:12px 16px;text-align:left;border-width:1.5px}
+.drop.mini svg{width:30px;height:30px}
+.drop.mini .t{font-size:15px;flex:1}
+.drop.mini .btn{height:38px;padding:0 16px;font-size:14px}
+.btn.pri{background:var(--ink);border-color:var(--ink);color:#fff}
+.btn.pri:hover{background:#323F4B}
+.sec{font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--mute);display:flex;align-items:center;justify-content:space-between}
+.left{gap:14px!important}
+#v1 .left .chips{flex:none}
+.files{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
 .drop .t{font-size:20px;font-weight:600}
 .btn{height:42px;padding:0 20px;border:1px solid #9AA5B1;border-radius:10px;background:#fff;font-size:15px;font-weight:500;cursor:pointer}
 .btn:hover{background:#F7F8FA}
-.flist{display:flex;flex-direction:column;gap:4px;max-height:150px;overflow:auto;margin-top:-4px}
-.fi{display:flex;align-items:center;gap:8px;font-size:13px;padding:4px 8px;border-radius:8px;background:#F7F8FA}
-.fi .b{flex:none;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;background:#EAF5EE;color:#14532D}
+.flist{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px;overflow:auto;padding-right:2px}
+.fi{display:flex;align-items:center;gap:10px;font-size:14px;padding:7px 8px 7px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;flex:none}
+.fi:hover{border-color:#CBD2D9;background:#FAFBFC}
+.fi .b{flex:none;min-width:92px;text-align:center;font-size:12px;font-weight:600;padding:3px 10px;border-radius:10px;background:#EAF5EE;color:#14532D}
+.fi .b.p{background:#EAF0FB;color:#1E3A8A}
 .fi .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fi button{flex:none;border:0;background:none;font-size:16px;line-height:1;color:#7B8794;cursor:pointer;padding:2px 6px;border-radius:6px}
 .fi button:hover{background:#FDECEA;color:var(--red)}
-.fh{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--mute)}
-.fh a{color:var(--red);cursor:pointer}
+.fh a{color:var(--red);cursor:pointer;font-weight:500}
+.fh a:hover{text-decoration:underline}
+.need{display:none;align-items:center;gap:8px;font-size:13px;font-weight:500;color:#7C2D12;background:#FEF3C7;border-radius:8px;padding:8px 12px}
+.need.on{display:flex}
+.sum{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:10px;background:#F7F8FA;border:1px solid var(--line)}
+.sum b{font-size:16px}.sum span{font-size:12px;color:var(--mute)}
 .btns{display:flex;gap:10px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{display:flex;align-items:center;gap:8px;height:36px;padding:0 14px 0 10px;border-radius:18px;font-size:14px;font-weight:500;background:#F2F4F7;color:#52606D}
@@ -49,7 +66,10 @@ select,input[type=text]{height:42px;border:1px solid #CBD2D9;border-radius:8px;p
 .tg input{width:18px;height:18px;accent-color:var(--ink)}
 .tg.off{border-color:#CBD2D9;color:var(--mute)}
 .go{margin-top:auto;height:56px;border:0;border-radius:12px;background:var(--red);color:#fff;font-size:18px;font-weight:600;cursor:pointer}
-.go:disabled{background:#CBD2D9;cursor:not-allowed}
+.go{transition:.15s;box-shadow:0 2px 0 rgba(0,0,0,.08)}
+.go:not(:disabled):hover{background:#A81B0C;transform:translateY(-1px)}
+.go:disabled{background:#CBD2D9;cursor:not-allowed;box-shadow:none}
+.chip{transition:.15s}
 .center{flex:1;display:flex;align-items:center;justify-content:center}
 .center .card{padding:40px;display:flex;flex-direction:column;align-items:center;gap:24px}
 #v2 .card{width:560px;max-width:100%}
@@ -121,12 +141,12 @@ select,input[type=text]{height:42px;border:1px solid #CBD2D9;border-radius:8px;p
 <div class="drop" id="drop">
 <svg id="dropIcon" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#52606D" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
 <span class="t" id="dropText">ลากไฟล์หรือโฟลเดอร์มาวางที่นี่</span>
-<div class="btns"><button class="btn" id="pickF">เลือกไฟล์…</button><button class="btn" id="pick">เลือกโฟลเดอร์…</button></div>
+<div class="btns"><button class="btn pri" id="pickF">เลือกไฟล์…</button><button class="btn" id="pick">เลือกโฟลเดอร์…</button></div>
 <input type="file" id="fallback" webkitdirectory multiple class="hide" aria-label="เลือกโฟลเดอร์">
 <input type="file" id="fallbackF" multiple accept=".xlsx,.xls,.xlsm,.pdf,.docx" class="hide" aria-label="เลือกไฟล์">
 </div>
 <div class="chips" id="chips"></div>
-<div id="files" class="hide"><div class="fh"><span id="fcount"></span><a id="fclear">ล้างทั้งหมด</a></div><div class="flist" id="flist"></div></div>
+<div id="files" class="files hide"><div class="sec fh"><span id="fcount"></span><a id="fclear">ล้างทั้งหมด</a></div><div class="flist" id="flist"></div></div>
 </div>
 <div class="right card">
 <div class="row">
@@ -138,6 +158,7 @@ select,input[type=text]{height:42px;border:1px solid #CBD2D9;border-radius:8px;p
 <label class="tg" id="tgW"><input type="checkbox" id="word" checked>Word</label>
 <label class="tg" id="tgP"><input type="checkbox" id="pdf" checked>PDF</label>
 </div>
+<div class="need" id="need"></div>
 <button class="go" id="go" disabled>สร้างรายงาน</button>
 </div>
 </section>
@@ -217,14 +238,21 @@ function drawChips(){
     }
     return '<div class="chip ' + cls + '">' + ic + txt + '</div>';
   }).join('');
+  const miss = scan ? CHIPS.filter(([k]) => k !== 'photos' && !(k in scan.systems ? scan.systems[k] : scan[k])).map(c => c[1]) : [];
+  $('need').classList.toggle('on', miss.length > 0);
+  $('need').textContent = miss.length ? 'ยังขาด: ' + miss.join(', ') : '';
   $('go').disabled = !(scan && scan.ok) || !($('word').checked || $('pdf').checked);
+  sumTitle();
 }
 function esc(t){ return String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+const MONTHS = ['','มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+function sumTitle(){}
 function drawFiles(){
   const fs = (scan && scan.files) || [];
   $('files').classList.toggle('hide', !fs.length);
-  $('fcount').textContent = fs.length + ' ไฟล์';
-  $('flist').innerHTML = fs.map((f, i) => '<div class="fi"><span class="b">' + esc(f.label) + '</span><span class="n" title="' + esc(f.name) + '">' + esc(f.name) + '</span><button data-i="' + i + '" aria-label="เอาออก">×</button></div>').join('');
+  $('drop').classList.toggle('mini', fs.length > 0);
+  $('fcount').textContent = 'ไฟล์ที่เลือก · ' + fs.length;
+  $('flist').innerHTML = fs.map((f, i) => '<div class="fi"><span class="b' + (f.label.startsWith('รูปถ่าย') ? ' p' : '') + '">' + esc(f.label) + '</span><span class="n" title="' + esc(f.name) + '">' + esc(f.name) + '</span><button data-i="' + i + '" aria-label="เอาออก">×</button></div>').join('');
   $('flist').querySelectorAll('button').forEach(b => b.onclick = async () => applyScan(await api('/api/remove', {path: fs[+b.dataset.i].path})));
 }
 $('fclear').onclick = async () => { await api('/api/reset', {}); scan = null; drawChips(); drawFiles(); setDrop(false); };
@@ -237,7 +265,7 @@ function applyScan(r){
   setDrop(false);
 }
 function setDrop(busy, text){
-  $('dropText').textContent = busy ? text : (scan ? 'วางไฟล์เพิ่มได้' : 'ลากไฟล์หรือโฟลเดอร์มาวางที่นี่');
+  $('dropText').textContent = busy ? text : (scan ? 'ลากไฟล์มาวางเพิ่มได้' : 'ลากไฟล์หรือโฟลเดอร์มาวางที่นี่');
   $('pick').disabled = $('pickF').disabled = busy;
 }
 
@@ -325,6 +353,7 @@ $('again').onclick = async () => { await api('/api/reset'); scan = null; drawChi
   const c = await (await fetch('/api/config')).json();
   $('month').innerHTML = c.months.map((m, i) => '<option value="' + (i + 1) + '">' + m + '</option>').join('');
   $('year').innerHTML = c.years.map(y => '<option>' + y + '</option>').join('');
+  $('month').onchange = $('year').onchange = sumTitle;
   $('month').value = c.month; $('year').value = c.year; $('font').value = c.font;
   drawChips();
   setInterval(() => api('/api/ping'), 5000);
