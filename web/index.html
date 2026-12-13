@@ -28,6 +28,15 @@ main{flex:1;min-height:0;display:flex;justify-content:center}
 .drop .t{font-size:20px;font-weight:600}
 .btn{height:42px;padding:0 20px;border:1px solid #9AA5B1;border-radius:10px;background:#fff;font-size:15px;font-weight:500;cursor:pointer}
 .btn:hover{background:#F7F8FA}
+.flist{display:flex;flex-direction:column;gap:4px;max-height:150px;overflow:auto;margin-top:-4px}
+.fi{display:flex;align-items:center;gap:8px;font-size:13px;padding:4px 8px;border-radius:8px;background:#F7F8FA}
+.fi .b{flex:none;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;background:#EAF5EE;color:#14532D}
+.fi .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fi button{flex:none;border:0;background:none;font-size:16px;line-height:1;color:#7B8794;cursor:pointer;padding:2px 6px;border-radius:6px}
+.fi button:hover{background:#FDECEA;color:var(--red)}
+.fh{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--mute)}
+.fh a{color:var(--red);cursor:pointer}
+.btns{display:flex;gap:10px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{display:flex;align-items:center;gap:8px;height:36px;padding:0 14px 0 10px;border-radius:18px;font-size:14px;font-weight:500;background:#F2F4F7;color:#52606D}
 .chip.ok{background:#EAF5EE;color:#14532D}
@@ -111,11 +120,13 @@ select,input[type=text]{height:42px;border:1px solid #CBD2D9;border-radius:8px;p
 <div class="left card">
 <div class="drop" id="drop">
 <svg id="dropIcon" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#52606D" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
-<span class="t" id="dropText">ลากโฟลเดอร์มาวางที่นี่</span>
-<button class="btn" id="pick">เลือกโฟลเดอร์…</button>
+<span class="t" id="dropText">ลากไฟล์หรือโฟลเดอร์มาวางที่นี่</span>
+<div class="btns"><button class="btn" id="pickF">เลือกไฟล์…</button><button class="btn" id="pick">เลือกโฟลเดอร์…</button></div>
 <input type="file" id="fallback" webkitdirectory multiple class="hide" aria-label="เลือกโฟลเดอร์">
+<input type="file" id="fallbackF" multiple accept=".xlsx,.xls,.xlsm,.pdf,.docx" class="hide" aria-label="เลือกไฟล์">
 </div>
 <div class="chips" id="chips"></div>
+<div id="files" class="hide"><div class="fh"><span id="fcount"></span><a id="fclear">ล้างทั้งหมด</a></div><div class="flist" id="flist"></div></div>
 </div>
 <div class="right card">
 <div class="row">
@@ -208,16 +219,26 @@ function drawChips(){
   }).join('');
   $('go').disabled = !(scan && scan.ok) || !($('word').checked || $('pdf').checked);
 }
+function esc(t){ return String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function drawFiles(){
+  const fs = (scan && scan.files) || [];
+  $('files').classList.toggle('hide', !fs.length);
+  $('fcount').textContent = fs.length + ' ไฟล์';
+  $('flist').innerHTML = fs.map((f, i) => '<div class="fi"><span class="b">' + esc(f.label) + '</span><span class="n" title="' + esc(f.name) + '">' + esc(f.name) + '</span><button data-i="' + i + '" aria-label="เอาออก">×</button></div>').join('');
+  $('flist').querySelectorAll('button').forEach(b => b.onclick = async () => applyScan(await api('/api/remove', {path: fs[+b.dataset.i].path})));
+}
+$('fclear').onclick = async () => { await api('/api/reset', {}); scan = null; drawChips(); drawFiles(); setDrop(false); };
 function applyScan(r){
   scan = r;
+  drawFiles();
   if (r.month) $('month').value = r.month;
   if (r.year) { if (![...$('year').options].some(o => +o.value === r.year)) $('year').add(new Option(r.year, r.year)); $('year').value = r.year; }
   drawChips();
   setDrop(false);
 }
 function setDrop(busy, text){
-  $('dropText').textContent = busy ? text : (scan ? 'วางเพิ่มหรือเลือกโฟลเดอร์ใหม่ได้' : 'ลากโฟลเดอร์มาวางที่นี่');
-  $('pick').disabled = busy;
+  $('dropText').textContent = busy ? text : (scan ? 'วางไฟล์เพิ่มได้' : 'ลากไฟล์หรือโฟลเดอร์มาวางที่นี่');
+  $('pick').disabled = $('pickF').disabled = busy;
 }
 
 // ---------- อัปโหลดไฟล์ที่ลากมาวาง (ไฟล์อยู่ในเครื่องนี้ ไม่ออกอินเทอร์เน็ต)
@@ -251,14 +272,16 @@ drop.addEventListener('drop', async e => {
   for (const en of its) await walk(en, acc);
   uploadAll(acc);
 });
-$('pick').onclick = async () => {
-  setDrop(true, 'เลือกโฟลเดอร์ในหน้าต่างที่เปิดขึ้น…');
-  const r = await api('/api/pick');
-  if (r.unsupported) { setDrop(false); $('fallback').click(); }
+async function pickPaths(mode, fb){
+  setDrop(true, 'เลือกในหน้าต่างที่เปิดขึ้น…');
+  const r = await api('/api/pick', {mode});
+  if (r.unsupported) { setDrop(false); $(fb).click(); }
   else if (r.cancelled) setDrop(false);
   else applyScan(r);
-};
-$('fallback').onchange = e => uploadAll([...e.target.files].map(f => ({file:f, rel:f.webkitRelativePath || f.name})));
+}
+$('pick').onclick = () => pickPaths('folder', 'fallback');
+$('pickF').onclick = () => pickPaths('files', 'fallbackF');
+for (const id of ['fallback','fallbackF']) $(id).onchange = e => { uploadAll([...e.target.files].map(f => ({file:f, rel:f.webkitRelativePath || f.name}))); e.target.value = ''; };
 
 // ---------- เริ่มทำรายงาน
 for (const [id, tg] of [['word','tgW'],['pdf','tgP']]) $(id).onchange = () => { $(tg).classList.toggle('off', !$(id).checked); drawChips(); };

@@ -52,7 +52,12 @@ def walk_files(root):
             yield os.path.join(d, f)
 
 
-def scan(paths):
+LABELS = {'water': 'ระดับน้ำ', 'rain': 'ปริมาณน้ำฝน', 'flood': 'น้ำท่วมถนน', 'flow': 'อัตราการไหล',
+          'tunnel': 'อุโมงค์', 'pump': 'สูบน้ำ', 'network': 'เครือข่าย', 'cm': 'งานซ่อม CM',
+          'signin': 'ลงชื่อ SCADA', 'website': 'เว็บไซต์'}
+
+
+def scan(paths, exclude=()):
     """paths: โฟลเดอร์หนึ่งอัน หรือหลายไฟล์/โฟลเดอร์ -> dict ผลการตรวจ"""
     files = []
     for p in paths:
@@ -60,8 +65,11 @@ def scan(paths):
             files += list(walk_files(p))
         elif os.path.isfile(p):
             files.append(p)
+    exclude = set(os.path.normpath(x) for x in exclude)
     found = {}      # (kind,key) -> [paths]
     for f in files:
+        if os.path.normpath(f) in exclude:
+            continue
         c = classify(os.path.basename(f))
         if c:
             found.setdefault(c, []).append(f)
@@ -84,7 +92,18 @@ def scan(paths):
             month = MONTHS_EN.index(m.group(1).lower()) + 1
             y = int(m.group(2))
             year = 2000 + y + 543 if y < 100 else (y + 543 if y < 2400 else y)
+    flist = []
+    for (kind, key), lst in chosen.items():
+        for f in lst:
+            lab = LABELS.get(key, key)
+            if kind == 'photo' and key != 'website':
+                lab = 'รูปถ่าย ' + lab
+            flist.append(dict(path=f, name=os.path.basename(f), label=lab, order=(0 if kind != 'photo' else 1, key)))
+    flist.sort(key=lambda x: x['order'])
+    for x in flist:
+        del x['order']
     return dict(
+        files=flist,
         systems={k: has('excel', k) for k in SYSTEM_KEYS},
         network=has('excel', 'network'),
         cm=has('cm', 'cm'),

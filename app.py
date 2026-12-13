@@ -16,7 +16,7 @@ WORK_ROOT = os.path.join(tempfile.gettempdir(), 'amr_report_app')
 UPLOAD_DIR = os.path.join(WORK_ROOT, 'upload')
 
 LOCK = threading.Lock()
-S = dict(browser=None, source=None, picked=None, scan=None, job=None, last_ping=time.time(), cancel=False)
+S = dict(browser=None, sources=[], excluded=set(), source=None, picked=None, scan=None, job=None, last_ping=time.time(), cancel=False)
 JOB = dict(status='idle', pct=0, total=None, stage='', result=None, error=None)
 
 
@@ -29,14 +29,20 @@ def public_scan(r):
     return {k: v for k, v in r.items() if not k.startswith('_')}
 
 
-def do_scan(paths, picked=None):
-    r = scanner.scan(paths)
-    S['scan'], S['source'], S['picked'] = r, paths, picked
+def do_scan(add=(), out_dir=None):
+    """รวมไฟล์/โฟลเดอร์ที่เลือกไว้ทั้งหมด (เพิ่มทีละครั้งได้) แล้วตรวจใหม่"""
+    for p in add:
+        if p not in S['sources']:
+            S['sources'].append(p)
+    if out_dir and not S['picked']:
+        S['picked'] = out_dir
+    r = scanner.scan(S['sources'], S['excluded'])
+    S['scan'] = r
     return public_scan(r)
 
 
-def pick_folder():
-    """เปิดหน้าต่างเลือกโฟลเดอร์ของเครื่อง (tkinter) ; ไม่มี -> None"""
+def pick_paths(mode):
+    """เปิดหน้าต่างเลือกไฟล์ (หลายไฟล์) หรือโฟลเดอร์ของเครื่อง (tkinter) ; ไม่มี tkinter -> None ; ยกเลิก -> []"""
     try:
         import tkinter
         from tkinter import filedialog
@@ -48,9 +54,15 @@ def pick_folder():
         root.attributes('-topmost', True)
     except Exception:
         pass
-    p = filedialog.askdirectory(title='เลือกโฟลเดอร์ข้อมูลของเดือน')
+    if mode == 'files':
+        ps = filedialog.askopenfilenames(title='เลือกไฟล์ข้อมูลของเดือน (เลือกได้หลายไฟล์)', filetypes=[
+            ('ไฟล์ข้อมูล', '*.xlsx *.xls *.xlsm *.pdf *.docx'), ('ทุกไฟล์', '*.*')])
+        res = list(ps)
+    else:
+        p = filedialog.askdirectory(title='เลือกโฟลเดอร์ข้อมูลของเดือน')
+        res = [p] if p else []
     root.destroy()
-    return p or ''
+    return res
 
 
 def open_path(p):
@@ -200,18 +212,21 @@ class H(BaseHTTPRequestHandler):
         try:
             d = self._json()
             if u.path == '/api/upload-begin':
-                shutil.rmtree(UPLOAD_DIR, ignore_errors=True)
                 os.makedirs(UPLOAD_DIR, exist_ok=True)
                 return self._send(200, {'ok': True})
             if u.path == '/api/scan-upload':
                 return self._send(200, do_scan([UPLOAD_DIR]))
             if u.path == '/api/pick':
-                p = pick_folder()
-                if p is None:
+                ps = pick_paths(d.get('mode', 'folder'))
+                if ps is None:
                     return self._send(200, {'unsupported': True})
-                if not p:
+                if not ps:
                     return self._send(200, {'cancelled': True})
-                return self._send(200, do_scan([p], picked=p))
+                first = ps[0]
+                return self._send(200, do_scan(ps, out_dir=first if os.path.isdir(first) else os.path.dirname(first)))
+            if u.path == '/api/remove':
+                S['excluded'].add(os.path.normpath(d.get('path', '')))
+                return self._send(200, do_scan())
             if u.path == '/api/start':
                 err = start_job(d)
                 return self._send(200, {'error': err} if err else {'ok': True})
@@ -220,7 +235,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {'ok': True})
             if u.path == '/api/reset':
                 JOB.update(status='idle', pct=0, total=None, result=None, error=None)
-                S.update(scan=None, source=None, picked=None)
+                S.update(scan=None, source=None, picked=None, sources=[], excluded=set())
                 shutil.rmtree(UPLOAD_DIR, ignore_errors=True)
                 return self._send(200, {'ok': True})
             if u.path == '/api/open':
@@ -264,6 +279,7 @@ def main():
     ap.add_argument('--no-open', action='store_true')
     ap.add_argument('--no-watchdog', action='store_true')
     a = ap.parse_args()
+    shutil.rmtree(UPLOAD_DIR, ignore_errors=True)   # ไม่เอาไฟล์ค้างจากครั้งก่อน
     srv = ThreadingHTTPServer(('127.0.0.1', a.port), H)
     port = srv.server_address[1]
     url = 'http://127.0.0.1:%d/' % port
