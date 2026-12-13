@@ -98,7 +98,7 @@ def scan(paths, exclude=()):
             lab = LABELS.get(key, key)
             if kind == 'photo' and key != 'website':
                 lab = 'รูปถ่าย ' + lab
-            flist.append(dict(path=f, name=os.path.basename(f), label=lab, order=(0 if kind != 'photo' else 1, key)))
+            flist.append(dict(path=f, name=os.path.basename(f), label=lab, key=key, photo=(kind == 'photo' and key != 'website'), order=(0 if kind != 'photo' else 1, key)))
     flist.sort(key=lambda x: x['order'])
     for x in flist:
         del x['order']

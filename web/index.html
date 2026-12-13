@@ -14,8 +14,10 @@ button,input,select{font-family:inherit;color:inherit}
 header{height:44px;flex:none;display:flex;align-items:center;justify-content:space-between;background:#fff;border-bottom:1px solid var(--line);padding:0 0 0 14px}
 header .brand{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600}
 header img{height:26px;width:auto}
-header button{width:46px;height:44px;border:0;background:transparent;cursor:pointer}
-header button:hover{background:#FDECEA}
+.lang{display:flex;margin-right:14px;border:1px solid #CBD2D9;border-radius:8px;overflow:hidden}
+.lang button{width:auto!important;height:30px!important;padding:0 12px;border:0;background:#fff;font-size:13px;font-weight:600;color:var(--mute);cursor:pointer}
+.lang button.on{background:var(--ink);color:#fff}
+.lang button:not(.on):hover{background:#F2F4F7}
 main{flex:1;min-height:0;display:flex;justify-content:center}
 .view{display:none;width:100%;max-width:1100px;padding:28px;min-height:0}
 .view.on{display:flex}
@@ -130,7 +132,8 @@ select,input[type=text]{height:42px;border:1px solid #CBD2D9;border-radius:8px;p
 </head>
 <body>
 <header>
-<div class="brand"><img src="/logo.png" alt=""><span>สร้างรายงานประจำเดือน</span></div>
+<div class="brand"><img src="/logo.png" alt=""><span data-t="title">สร้างรายงานประจำเดือน</span></div>
+<div class="lang" role="group" aria-label="Language"><button id="lTH">ไทย</button><button id="lEN">EN</button></div>
 
 </header>
 <main>
@@ -141,25 +144,25 @@ select,input[type=text]{height:42px;border:1px solid #CBD2D9;border-radius:8px;p
 <div class="drop" id="drop">
 <svg id="dropIcon" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#52606D" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
 <span class="t" id="dropText">ลากไฟล์หรือโฟลเดอร์มาวางที่นี่</span>
-<div class="btns"><button class="btn pri" id="pickF">เลือกไฟล์…</button><button class="btn" id="pick">เลือกโฟลเดอร์…</button></div>
+<div class="btns"><button class="btn pri" id="pickF" data-t="pickF">เลือกไฟล์…</button><button class="btn" id="pick" data-t="pickD">เลือกโฟลเดอร์…</button></div>
 <input type="file" id="fallback" webkitdirectory multiple class="hide" aria-label="เลือกโฟลเดอร์">
 <input type="file" id="fallbackF" multiple accept=".xlsx,.xls,.xlsm,.pdf,.docx" class="hide" aria-label="เลือกไฟล์">
 </div>
 <div class="chips" id="chips"></div>
-<div id="files" class="files hide"><div class="sec fh"><span id="fcount"></span><a id="fclear">ล้างทั้งหมด</a></div><div class="flist" id="flist"></div></div>
+<div id="files" class="files hide"><div class="sec fh"><span id="fcount"></span><a id="fclear" data-t="clear">ล้างทั้งหมด</a></div><div class="flist" id="flist"></div></div>
 </div>
 <div class="right card">
 <div class="row">
-<label class="f" style="flex:1">เดือน<select id="month"></select></label>
-<label class="f" style="width:92px">ปี<select id="year"></select></label>
+<label class="f" style="flex:1"><span data-t="month">เดือน</span><select id="month"></select></label>
+<label class="f" style="width:92px"><span data-t="year">ปี</span><select id="year"></select></label>
 </div>
-<label class="f">ฟอนต์<input type="text" id="font"></label>
+<label class="f"><span data-t="font">ฟอนต์</span><input type="text" id="font"></label>
 <div class="row" style="gap:10px">
 <label class="tg" id="tgW"><input type="checkbox" id="word" checked>Word</label>
 <label class="tg" id="tgP"><input type="checkbox" id="pdf" checked>PDF</label>
 </div>
 <div class="need" id="need"></div>
-<button class="go" id="go" disabled>สร้างรายงาน</button>
+<button class="go" id="go" disabled data-t="go">สร้างรายงาน</button>
 </div>
 </section>
 
@@ -182,16 +185,16 @@ select,input[type=text]{height:42px;border:1px solid #CBD2D9;border-radius:8px;p
 </g>
 <g class="pen"><path d="M84 70l22-22 8 8-22 22-11 3z" fill="#1F2933"/><path d="M103 51l8 8" stroke="#fff" stroke-width="2"/></g>
 </svg>
-<span style="font-size:24px;font-weight:700">กำลังทำรายงาน</span>
+<span style="font-size:24px;font-weight:700" data-t="making">กำลังทำรายงาน</span>
 <div style="width:100%"><div class="bar"><div class="fill" id="fill"></div></div>
 <div class="meta"><span id="pages"></span><span id="pct">0%</span></div></div>
-<button class="btn" id="cancel">ยกเลิก</button>
+<button class="btn" id="cancel" data-t="cancel">ยกเลิก</button>
 </div>
 <div id="err">
 <svg width="48" height="48" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l9 16H1L10 2z" fill="#B45309"/><path d="M10 8v4.5M10 15v.5" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
-<span style="font-size:22px;font-weight:700">ทำรายงานไม่สำเร็จ</span>
+<span style="font-size:22px;font-weight:700" data-t="failed">ทำรายงานไม่สำเร็จ</span>
 <p id="errmsg"></p>
-<button class="btn" id="back">กลับ</button>
+<button class="btn" id="back" data-t="back">กลับ</button>
 </div>
 </div></div></section>
 
@@ -200,20 +203,20 @@ select,input[type=text]{height:42px;border:1px solid #CBD2D9;border-radius:8px;p
 <div class="confetti" id="confetti" aria-hidden="true"></div>
 <div class="top">
 <div class="ring"><i></i><svg width="84" height="84" viewBox="0 0 84 84" aria-hidden="true"><circle cx="42" cy="42" r="42"/><path d="M24 43l13 13 24-26" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-<span style="font-size:26px;font-weight:700">เสร็จแล้ว</span>
+<span style="font-size:26px;font-weight:700" data-t="done">เสร็จแล้ว</span>
 <span class="sub" id="doneSub"></span>
 </div>
 <div class="body">
 <div class="big">
 <button class="fcard" id="oWord">
 <svg class="ic" viewBox="0 0 56 64" aria-hidden="true"><path d="M6 4h30l14 14v42a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="#DCE8F8" stroke="#1D4E9E" stroke-width="2.5"/><path d="M36 4v14h14" fill="#fff" stroke="#1D4E9E" stroke-width="2.5"/><text x="27" y="46" text-anchor="middle" font-family="sans-serif" font-size="15" font-weight="700" fill="#1D4E9E">DOCX</text></svg>
-<b>Word</b><small id="szW"></small><span class="go2">เปิดไฟล์</span></button>
+<b>Word</b><small id="szW"></small><span class="go2" data-t="openFile">เปิดไฟล์</span></button>
 <button class="fcard" id="oPdf">
 <svg class="ic" viewBox="0 0 56 64" aria-hidden="true"><path d="M6 4h30l14 14v42a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="#FBE0DD" stroke="#A31B0E" stroke-width="2.5"/><path d="M36 4v14h14" fill="#fff" stroke="#A31B0E" stroke-width="2.5"/><text x="27" y="46" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#A31B0E">PDF</text></svg>
-<b>PDF</b><small id="szP"></small><span class="go2">เปิดไฟล์</span></button>
+<b>PDF</b><small id="szP"></small><span class="go2" data-t="openFile">เปิดไฟล์</span></button>
 </div>
-<div class="warnbar" id="warn"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" style="flex:none"><path d="M10 2l9 16H1L10 2z" fill="#B45309"/><path d="M10 8v4.5M10 15v.5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg><b id="warnTxt"></b><button id="oQa">ดู</button></div>
-<div class="links"><button id="oFolder">เปิดโฟลเดอร์</button><button id="again">ทำเดือนใหม่</button></div>
+<div class="warnbar" id="warn"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" style="flex:none"><path d="M10 2l9 16H1L10 2z" fill="#B45309"/><path d="M10 8v4.5M10 15v.5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg><b id="warnTxt"></b><button id="oQa" data-t="view">ดู</button></div>
+<div class="links"><button id="oFolder" data-t="openFolder">เปิดโฟลเดอร์</button><button id="again" data-t="again">ทำเดือนใหม่</button></div>
 </div>
 </div></div></section>
 
@@ -224,35 +227,67 @@ const api = (u, body) => fetch(u, {method:'POST', headers:{'Content-Type':'appli
 const CHECK = '<svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="10" fill="#1B7F4B"/><path d="M5.5 10.5l3 3 6-6.5" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const WARN = '<svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l9 16H1L10 2z" fill="#B45309"/><path d="M10 8v4.5M10 15v.5" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>';
 const DOT = '<svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="none" stroke="#9AA5B1" stroke-width="2"/></svg>';
-const CHIPS = [['water','ระดับน้ำ'],['rain','ปริมาณน้ำฝน'],['flood','น้ำท่วมถนน'],['flow','อัตราการไหล'],['tunnel','อุโมงค์'],['pump','สูบน้ำ'],['network','เครือข่าย'],['cm','งานซ่อม CM'],['signin','ลงชื่อ SCADA'],['website','เว็บไซต์'],['photos','รูปถ่าย']];
+const I18N = {
+ th:{title:'สร้างรายงานประจำเดือน',drop0:'ลากไฟล์หรือโฟลเดอร์มาวางที่นี่',drop1:'ลากไฟล์มาวางเพิ่มได้',pickF:'เลือกไฟล์…',pickD:'เลือกโฟลเดอร์…',clear:'ล้างทั้งหมด',
+  month:'เดือน',year:'ปี',font:'ฟอนต์',go:'สร้างรายงาน',making:'กำลังทำรายงาน',cancel:'ยกเลิก',failed:'ทำรายงานไม่สำเร็จ',back:'กลับ',done:'เสร็จแล้ว',view:'ดู',
+  openFolder:'เปิดโฟลเดอร์',again:'ทำเดือนใหม่',openFile:'เปิดไฟล์',reading:'กำลังอ่านไฟล์…',picking:'เลือกในหน้าต่างที่เปิดขึ้น…',missing:'ยังขาด: ',
+  selected:'ไฟล์ที่เลือก · ',pages:'หน้า',photos:'รูปถ่าย',check:n => 'ควรตรวจ ' + n + ' รายการ',report:'รายงานประจำเดือน ',
+  months:['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'],
+  chips:{water:'ระดับน้ำ',rain:'ปริมาณน้ำฝน',flood:'น้ำท่วมถนน',flow:'อัตราการไหล',tunnel:'อุโมงค์',pump:'สูบน้ำ',network:'เครือข่าย',cm:'งานซ่อม CM',signin:'ลงชื่อ SCADA',website:'เว็บไซต์',photos:'รูปถ่าย'}},
+ en:{title:'Monthly Report Builder',drop0:'Drop files or a folder here',drop1:'Drop more files here',pickF:'Choose files…',pickD:'Choose folder…',clear:'Clear all',
+  month:'Month',year:'Year (B.E.)',font:'Font',go:'Create report',making:'Creating report',cancel:'Cancel',failed:'Could not create the report',back:'Back',done:'Done',view:'View',
+  openFolder:'Open folder',again:'New month',openFile:'Open',reading:'Reading files…',picking:'Choose in the window that opened…',missing:'Missing: ',
+  selected:'Selected files · ',pages:'pages',photos:'Photos',check:n => n + ' item' + (n > 1 ? 's' : '') + ' to review',report:'Monthly report ',
+  months:['January','February','March','April','May','June','July','August','September','October','November','December'],
+  chips:{water:'Water level',rain:'Rainfall',flood:'Road flooding',flow:'Flow rate',tunnel:'Tunnel',pump:'Pumping',network:'Network',cm:'CM repairs',signin:'SCADA sign-in',website:'Website',photos:'Photos'}}
+};
+let LANG = 'th';
+try { LANG = localStorage.getItem('lang') || ((navigator.language || '').toLowerCase().startsWith('th') ? 'th' : 'en'); } catch (e) {}
+const T = () => I18N[LANG];
+const CHIPS = Object.keys(I18N.th.chips).map(k => [k]);
+const chipLabel = k => T().chips[k];
+let lastMY = null;
+function applyLang(){
+  document.documentElement.lang = LANG;
+  document.title = T().title;
+  document.querySelectorAll('[data-t]').forEach(el => { el.textContent = T()[el.dataset.t]; });
+  $('lTH').classList.toggle('on', LANG === 'th'); $('lEN').classList.toggle('on', LANG === 'en');
+  const m = $('month'), cur = m.value;
+  m.innerHTML = T().months.map((n, i) => '<option value="' + (i + 1) + '">' + n + '</option>').join('');
+  if (cur) m.value = cur;
+  $('fallback').setAttribute('aria-label', T().pickD); $('fallbackF').setAttribute('aria-label', T().pickF);
+  drawChips(); drawFiles(); setDrop(false);
+  if (!$('v3').classList.contains('on') || !lastMY) return;
+  $('doneSub').textContent = doneText(lastMY);
+  $('warnTxt').textContent = T().check(lastMY.issues);
+}
+function setLang(l){ LANG = l; try { localStorage.setItem('lang', l); } catch (e) {} applyLang(); }
+const doneText = r => T().report + T().months[r.month - 1] + ' ' + r.year + (r.pages ? ' · ' + r.pages + ' ' + T().pages : '');
 let scan = null, timer = null;
 
 function show(v){ for (const id of ['v1','v2','v3']) $(id).classList.toggle('on', id === v); }
 function drawChips(){
-  $('chips').innerHTML = CHIPS.map(([k, label]) => {
-    let cls = '', ic = DOT, txt = label;
+  $('chips').innerHTML = CHIPS.map(([k]) => {
+    let cls = '', ic = DOT, txt = chipLabel(k);
     if (scan) {
-      if (k === 'photos') { const p = scan.photos; txt = 'รูปถ่าย ' + p.found + '/' + p.total; cls = p.found === p.total ? 'ok' : 'warn'; }
+      if (k === 'photos') { const p = scan.photos; txt = T().photos + ' ' + p.found + '/' + p.total; cls = p.found === p.total ? 'ok' : 'warn'; }
       else { const ok = k in scan.systems ? scan.systems[k] : scan[k]; cls = ok ? 'ok' : 'warn'; }
       ic = cls === 'ok' ? CHECK : WARN;
     }
     return '<div class="chip ' + cls + '">' + ic + txt + '</div>';
   }).join('');
-  const miss = scan ? CHIPS.filter(([k]) => k !== 'photos' && !(k in scan.systems ? scan.systems[k] : scan[k])).map(c => c[1]) : [];
+  const miss = scan ? CHIPS.filter(([k]) => k !== 'photos' && !(k in scan.systems ? scan.systems[k] : scan[k])).map(c => chipLabel(c[0])) : [];
   $('need').classList.toggle('on', miss.length > 0);
-  $('need').textContent = miss.length ? 'ยังขาด: ' + miss.join(', ') : '';
+  $('need').textContent = miss.length ? T().missing + miss.join(', ') : '';
   $('go').disabled = !(scan && scan.ok) || !($('word').checked || $('pdf').checked);
-  sumTitle();
 }
 function esc(t){ return String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
-const MONTHS = ['','มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
-function sumTitle(){}
 function drawFiles(){
   const fs = (scan && scan.files) || [];
   $('files').classList.toggle('hide', !fs.length);
   $('drop').classList.toggle('mini', fs.length > 0);
-  $('fcount').textContent = 'ไฟล์ที่เลือก · ' + fs.length;
-  $('flist').innerHTML = fs.map((f, i) => '<div class="fi"><span class="b' + (f.label.startsWith('รูปถ่าย') ? ' p' : '') + '">' + esc(f.label) + '</span><span class="n" title="' + esc(f.name) + '">' + esc(f.name) + '</span><button data-i="' + i + '" aria-label="เอาออก">×</button></div>').join('');
+  $('fcount').textContent = T().selected + fs.length;
+  $('flist').innerHTML = fs.map((f, i) => '<div class="fi"><span class="b' + (f.photo ? ' p' : '') + '">' + esc((f.photo ? T().photos + ' ' : '') + chipLabel(f.key)) + '</span><span class="n" title="' + esc(f.name) + '">' + esc(f.name) + '</span><button data-i="' + i + '" aria-label="เอาออก">×</button></div>').join('');
   $('flist').querySelectorAll('button').forEach(b => b.onclick = async () => applyScan(await api('/api/remove', {path: fs[+b.dataset.i].path})));
 }
 $('fclear').onclick = async () => { await api('/api/reset', {}); scan = null; drawChips(); drawFiles(); setDrop(false); };
@@ -265,7 +300,7 @@ function applyScan(r){
   setDrop(false);
 }
 function setDrop(busy, text){
-  $('dropText').textContent = busy ? text : (scan ? 'ลากไฟล์มาวางเพิ่มได้' : 'ลากไฟล์หรือโฟลเดอร์มาวางที่นี่');
+  $('dropText').textContent = busy ? text : (scan ? T().drop1 : T().drop0);
   $('pick').disabled = $('pickF').disabled = busy;
 }
 
@@ -277,7 +312,7 @@ async function uploadAll(items){
   await api('/api/upload-begin');
   let n = 0;
   for (const it of items) {
-    setDrop(true, 'กำลังอ่านไฟล์… ' + (++n) + '/' + items.length);
+    setDrop(true, T().reading.replace('…','') + '… ' + (++n) + '/' + items.length);
     await fetch('/api/upload?rel=' + encodeURIComponent(it.rel), {method:'PUT', body: it.file});
   }
   applyScan(await api('/api/scan-upload'));
@@ -294,14 +329,14 @@ const drop = $('drop');
 ['dragenter','dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave','drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
 drop.addEventListener('drop', async e => {
-  setDrop(true, 'กำลังอ่านไฟล์…');
+  setDrop(true, T().reading);
   const acc = [];
   const its = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
   for (const en of its) await walk(en, acc);
   uploadAll(acc);
 });
 async function pickPaths(mode, fb){
-  setDrop(true, 'เลือกในหน้าต่างที่เปิดขึ้น…');
+  setDrop(true, T().picking);
   const r = await api('/api/pick', {mode});
   if (r.unsupported) { setDrop(false); $(fb).click(); }
   else if (r.cancelled) setDrop(false);
@@ -325,7 +360,7 @@ function poll(){
   timer = setTimeout(async () => {
     const j = await (await fetch('/api/progress')).json();
     $('fill').style.width = j.pct + '%'; $('pct').textContent = j.pct + '%';
-    $('pages').textContent = j.pages_done ? j.pages_done + ' / ' + j.total + ' หน้า' : '';
+    $('pages').textContent = j.pages_done ? j.pages_done + ' / ' + j.total + ' ' + T().pages : '';
     if (j.status === 'running') return poll();
     if (j.status === 'done') return finish(j.result);
     if (j.status === 'cancelled') { show('v1'); return; }
@@ -337,9 +372,10 @@ function finish(res){
   $('oPdf').classList.toggle('hide', !res.pdf);
   $('szW').textContent = res.docx_mb ? res.docx_mb + ' MB' : '';
   $('szP').textContent = res.pdf_mb ? res.pdf_mb + ' MB' : '';
-  $('doneSub').textContent = 'รายงานประจำเดือน ' + (res.label || '') + (res.pages ? ' · ' + res.pages + ' หน้า' : '');
+  lastMY = {month:+$('month').value, year:+$('year').value, pages:res.pages, issues:res.issues};
+  $('doneSub').textContent = doneText(lastMY);
   $('warn').classList.toggle('hide', !res.issues);
-  $('warnTxt').textContent = 'ควรตรวจ ' + res.issues + ' รายการ';
+  $('warnTxt').textContent = T().check(res.issues);
   const cols = ['#C2200F','#1B7F4B','#1D6FA3','#F2B01E','#7C3AED'];
   $('confetti').innerHTML = Array.from({length:22}, (_, i) => '<span style="left:' + (4 + i * 4.4) + '%;background:' + cols[i % 5] + ';animation-delay:' + ((i * 97) % 700) / 1000 + 's"></span>').join('');
   show('v3');
@@ -351,11 +387,10 @@ $('again').onclick = async () => { await api('/api/reset'); scan = null; drawChi
 
 (async () => {
   const c = await (await fetch('/api/config')).json();
-  $('month').innerHTML = c.months.map((m, i) => '<option value="' + (i + 1) + '">' + m + '</option>').join('');
   $('year').innerHTML = c.years.map(y => '<option>' + y + '</option>').join('');
-  $('month').onchange = $('year').onchange = sumTitle;
   $('month').value = c.month; $('year').value = c.year; $('font').value = c.font;
-  drawChips();
+  $('lTH').onclick = () => setLang('th'); $('lEN').onclick = () => setLang('en');
+  applyLang();
   setInterval(() => api('/api/ping'), 5000);
 })();
 </script>
