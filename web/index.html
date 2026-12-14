@@ -27,7 +27,8 @@ main{flex:1;min-height:0;display:flex;justify-content:center}
 #v1 .right{width:320px;flex:none;display:flex;flex-direction:column;gap:20px}
 .drop{flex:1;min-height:200px;border:2px dashed #9AA5B1;border-radius:12px;background:#F7F8FA;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;transition:.15s;text-align:center;padding:12px}
 .drop:hover{border-color:#52606D}
-.drop.over{border-color:var(--red);background:#FDECEA;transform:scale(1.005)}
+.drop.over,body.dragging .drop{border-color:var(--red);background:#FDECEA}
+body.dragging #v1 .left{outline:3px dashed var(--red);outline-offset:-8px;border-radius:14px}
 .drop.mini{flex:none;min-height:0;flex-direction:row;justify-content:space-between;gap:14px;padding:12px 16px;text-align:left;border-width:1.5px}
 .drop.mini svg{width:30px;height:30px}
 .drop.mini .t{font-size:15px;flex:1}
@@ -325,14 +326,22 @@ async function walk(entry, acc){
   if (entry.isFile) { await new Promise(r => entry.file(f => { acc.push({file:f, rel:entry.fullPath.replace(/^\//,'')}); r(); }, r)); }
   else if (entry.isDirectory) { for (const e of await readEntries(entry)) await walk(e, acc); }
 }
-const drop = $('drop');
-['dragenter','dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
-['dragleave','drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
-drop.addEventListener('drop', async e => {
+// ลากมาวางตรงไหนของหน้าต่างก็ได้ (กันเบราว์เซอร์เปิดไฟล์เอง)
+let dragN = 0;
+const onV1 = () => $('v1').classList.contains('on');
+const hasFiles = e => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+addEventListener('dragenter', e => { if (!hasFiles(e)) return; e.preventDefault(); if (onV1() && ++dragN === 1) document.body.classList.add('dragging'); });
+addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener('dragleave', e => { if (hasFiles(e) && onV1() && --dragN <= 0) { dragN = 0; document.body.classList.remove('dragging'); } });
+addEventListener('drop', async e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); dragN = 0; document.body.classList.remove('dragging');
+  if (!onV1()) return;
   setDrop(true, T().reading);
   const acc = [];
   const its = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
   for (const en of its) await walk(en, acc);
+  if (!acc.length) for (const f of e.dataTransfer.files) acc.push({file:f, rel:f.name});
   uploadAll(acc);
 });
 async function pickPaths(mode, fb){
