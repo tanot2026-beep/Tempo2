@@ -117,7 +117,7 @@ def scan(paths, exclude=()):
     return dict(
         files=flist,
         systems={k: has('excel', k) for k in SYSTEM_KEYS},
-        network=has('excel', 'network'),
+        network=has('excel', 'network') or has('photo', 'network'),   # ไม่มี Network.xlsx ก็ได้ : สร้างตารางที่ 7 จากไฟล์รูปเครือข่าย
         cm=has('cm', 'cm'),
         signin=has('signin', 'signin'),
         website=has('photo', 'website'),

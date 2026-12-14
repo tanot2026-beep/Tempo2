@@ -537,6 +537,12 @@ class Builder:
             is_hdr = r < first
             for c in range(ncols):
                 if (r, c) in covered:
+                    # เซลล์ที่ถูก merge แนวตั้ง (vMerge) ยังมีอยู่ใน XML: Word ใช้เส้นขอบของเซลล์เหล่านี้วาดขอบซ้าย/ขวา/ล่างของช่วงที่ merge
+                    cc = CG[r][c]
+                    if r >= 2:
+                        if r < first:
+                            shade(cc, 'D9D9D9')
+                        set_cell_borders(cc, 4)
                     continue
                 cell = CG[r][c]
                 txt = self._cell_text(g, r, c) if g.get(r, c) is not None else ''
