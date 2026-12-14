@@ -79,13 +79,36 @@ def _wall3d(ax, n, ymax, dx, dy, ticks):
         ax.plot([x0, x0 + dx, x1 + dx], [t, t + dy, t + dy], color='#D9D9D9', lw=0.7, zorder=2)
 
 
+def _wrap(label, width=8):
+    """ตัดบรรทัดชื่อหมวดที่ยาว (เช่น "Pump control" -> "Pump\ncontrol") เพื่อใช้ตัวอักษรใหญ่ได้"""
+    w = str(label).split(' ')
+    if len(str(label)) <= width or len(w) < 2:
+        return str(label)
+    out, cur = [], ''
+    for x in w:
+        if cur and len(cur) + 1 + len(x) > width:
+            out.append(cur)
+            cur = x
+        else:
+            cur = (cur + ' ' + x) if cur else x
+    out.append(cur)
+    return '\n'.join(out)
+
+
 def _table_below(ax, cats, series, colors):
     cell = [[str(v) for v in s[1]] for s in series]
-    tb = ax.table(cellText=cell, rowLabels=[s[0] for s in series], colLabels=cats,
+    wrapped = [_wrap(c) for c in cats]
+    tb = ax.table(cellText=cell, rowLabels=[s[0] for s in series], colLabels=wrapped,
                   loc='bottom', cellLoc='center', rowColours=colors, colColours=['white'] * len(cats))
     tb.auto_set_font_size(False)
-    tb.set_fontsize(8.5)
-    tb.scale(1, 1.35)
+    tb.set_fontsize(9.5)
+    two = any('\n' in c for c in wrapped)
+    tb.scale(1, 1.5)
+    if two:                                        # แถวหัวตารางที่มี 2 บรรทัด สูงขึ้น
+        for (r, c), cl in tb.get_celld().items():
+            if r == 0:
+                cl.set_height(cl.get_height() * 2.0)
+                cl.get_text().set_linespacing(1.0)
     for (r, c), cl in tb.get_celld().items():
         cl.set_edgecolor('#D9D9D9')
         cl.set_linewidth(0.6)
@@ -93,9 +116,9 @@ def _table_below(ax, cats, series, colors):
 
 
 def chart_pm(path, title, cats, plan, actual, closed):
-    fig, ax = plt.subplots(figsize=(9.2, 5.0), dpi=200)
+    fig, ax = plt.subplots(figsize=(6.6, 4.3), dpi=300)
     n = len(cats)
-    w = 0.22
+    w = 0.31
     top = max(max(plan), 1)
     ymax = top * 1.12
     dx, dy = 0.10, ymax * 0.035
@@ -105,17 +128,17 @@ def chart_pm(path, title, cats, plan, actual, closed):
         for off, vals, col in ((-w, plan, BLUE), (0, actual, ORANGE), (w, closed, GREY)):
             _bar3d(ax, k + off, w * 0.92, vals[k], col, dx * 0.7, dy * 0.8)
             ax.text(k + off + dx * 0.35, vals[k] + dy * 0.8 + top * 0.012, str(vals[k]),
-                    ha='center', va='bottom', fontsize=8, color='#595959', zorder=6)
+                    ha='center', va='bottom', fontsize=8, color='#404040', zorder=6)
     ax.set_xticks([])
     ax.set_yticks(ticks)
     ax.set_xlim(-0.6, n - 0.4 + dx)
     ax.set_ylim(0, ymax + dy)
     for sp in ('top', 'right', 'left', 'bottom'):
         ax.spines[sp].set_visible(False)
-    ax.tick_params(axis='y', colors='#595959', labelsize=8, length=0)
-    ax.set_title(title, fontsize=11, color='#595959', pad=8)
+    ax.tick_params(axis='y', colors='#404040', labelsize=9.5, length=0)
+    ax.set_title(title, fontsize=12.5, color='#262626', pad=8)
     _table_below(ax, cats, [('Plan', plan), ('Actual', actual), ('ปิดระบบ', closed)], [BLUE, ORANGE, GREY])
-    fig.subplots_adjust(left=0.1, right=0.98, top=0.9, bottom=0.27)
+    fig.subplots_adjust(left=0.13, right=0.985, top=0.83, bottom=0.31)
     fig.savefig(path, facecolor='white')
     plt.close(fig)
 
@@ -136,7 +159,7 @@ def _nice_ticks(ymax):
 
 
 def chart_single(path, title, cats, vals, label):
-    fig, ax = plt.subplots(figsize=(9.2, 3.9), dpi=200)
+    fig, ax = plt.subplots(figsize=(6.6, 3.5), dpi=300)
     n = len(cats)
     top = max(max(vals), 1)
     ymax = top * 1.1
@@ -146,16 +169,16 @@ def chart_single(path, title, cats, vals, label):
     for k, v in enumerate(vals):
         _bar3d(ax, k, 0.17, v, BLUE, dx * 0.6, dy * 0.8)
         ax.text(k + dx * 0.3, v + dy * 0.8 + top * 0.015, str(v), ha='center', va='bottom',
-                fontsize=8.5, color='#595959', zorder=6)
+                fontsize=9.5, color='#404040', zorder=6)
     ax.set_xticks([])
     ax.set_yticks(ticks)
     ax.set_xlim(-0.6, n - 0.4 + dx)
     ax.set_ylim(0, ymax + dy)
     for sp in ('top', 'right', 'left', 'bottom'):
         ax.spines[sp].set_visible(False)
-    ax.tick_params(axis='y', colors='#595959', labelsize=8, length=0)
-    ax.set_title(title, fontsize=11, color='#595959', pad=8)
+    ax.tick_params(axis='y', colors='#404040', labelsize=9.5, length=0)
+    ax.set_title(title, fontsize=12.5, color='#262626', pad=8)
     _table_below(ax, cats, [(label, vals)], [BLUE])
-    fig.subplots_adjust(left=0.08, right=0.98, top=0.9, bottom=0.25)
+    fig.subplots_adjust(left=0.10, right=0.985, top=0.83, bottom=0.29)
     fig.savefig(path, facecolor='white')
     plt.close(fig)

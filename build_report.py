@@ -312,10 +312,12 @@ def network_from_text(T, month, be, warn):
     if any('CEN.02' in ln for _, ln in flat):
         add('DDS.02', 'ศูนย์ปฏิบัติการป้องกันน้ำท่วมธนบุรี', cen, 'CEN.02')
     gdate = nk or nc
-    for code, key in (('Generator 1', 'เครื่องสีน้ำเงิน'), ('Generator 2', 'เครื่องสีขาว')):
-        pg = next((i for i, t in enumerate(T) if key in t.replace(' ', '')), None)
-        if pg is not None:
-            add(code, 'ศูนย์ปฏิบัติการป้องกันน้ำท่วม กทม 2', gdate, pg + 1)
+    # Generator 1 = เครื่องสีน้ำเงิน, Generator 2 = อีกเครื่อง (สีขาว) ทั้งสองเครื่องอยู่หน้าเดียวกันในไฟล์รูป
+    gpg = next((i for i, t in enumerate(T)
+                if any(k in t.replace(' ', '') for k in ('เครื่องกำเนิดไฟฟ้า', 'เครื่องสีน้ำเงิน', 'เครื่องสีขาว'))), None)
+    if gpg is not None:
+        for code in ('Generator 1', 'Generator 2'):
+            add(code, 'ศูนย์ปฏิบัติการป้องกันน้ำท่วม กทม 2', gdate, gpg + 1)
     if any(r['code'].startswith('Generator') for r in rows):
         warn('Generator: ไฟล์รูปไม่ระบุวันที่ -> ใช้วันที่เดียวกับ RADAR.NK (%s) ตรวจสอบอีกครั้ง' % (gdate.strftime('%d/%m/%Y') if gdate else '-'))
     return rows

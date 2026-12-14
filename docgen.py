@@ -401,7 +401,7 @@ class Builder:
         para(d, 'การปฏิบัติงานซ่อมบำรุงเชิงป้องกัน (PM) วงรอบ 1 เดือน ได้ปฏิบัติงานตามแผนงานที่กำหนดไว้ ซึ่งแสดงผลการปฏิบัติงานแยกเป็นระบบงาน ได้ดังกราฟที่ 1',
              16, first_indent=1.27, after=8, align='justify', keep_next=True)
         pic = para(d, '', 10, align='center', keep_next=True)
-        pic.add_run().add_picture(c['chart_pm'], width=Cm(13.8))
+        pic.add_run().add_picture(c['chart_pm'], width=Cm(16.4))
         para(d, 'กราฟที่ 1 สรุปการปฏิบัติงานซ่อมบำรุงเชิงป้องกัน (Preventive Maintenance)', 16, False, 'center', after=8)
         para(d, 'ในส่วนของวันที่เข้าปฏิบัติงานและผู้ที่ปฏิบัติงานในแต่ละสถานีแยกตามระบบงานแสดงได้ดังตารางที่ 1-7',
              16, first_indent=1.27, after=4, page_break_before=True, keep_next=True)
@@ -450,14 +450,14 @@ class Builder:
         para(d, 'ในเดือน %s มีการแจ้งซ่อมของจำนวนงานรวมทุกระบบตามขอบเขตของสัญญาจำนวน %d งาน โดยแยกเป็นระบบได้ตามกราฟที่ 2'
              % (self.period, total), 16, first_indent=1.27, after=6, align='justify', keep_next=True)
         pic = para(d, '', 10, align='center', keep_next=True)
-        pic.add_run().add_picture(c['cm_charts']['_total'], width=Cm(13.8))
+        pic.add_run().add_picture(c['cm_charts']['_total'], width=Cm(16.4))
         para(d, 'กราฟที่ 2 สรุปจำนวนงานซ่อมบำรุงรักษาเชิงแก้ไขปรับปรุง แยกเป็นระบบงาน', 16, False, 'center', after=8)
         para(d, 'จากกราฟที่ 2 เป็นรายละเอียดการแจ้งซ่อมแยกเป็นระบบงาน และจากการตรวจสอบและแก้ไขสามารถสรุปผลการตรวจสอบแยกตามประเภทของปัญหาของแต่ละระบบได้ตามกราฟที่ 3-9',
              16, first_indent=1.27, after=6, align='justify', keep_next=True)
         gno = 3
         for key, _, _, _ in CM_SYSTEMS:
             pic = para(d, '', 10, align='center', keep_next=True)
-            pic.add_run().add_picture(c['cm_charts'][key], width=Cm(13.0))
+            pic.add_run().add_picture(c['cm_charts'][key], width=Cm(16.0))
             para(d, 'กราฟที่ %d %s' % (gno, CM_CAPTIONS[key]), 16, False, 'center', after=8)
             gno += 1
         para(d, 'ในส่วนรายละเอียดของตารางการแจ้งซ่อม ประกอบไปด้วยวันที่แจ้งซ่อม, อาการ, สาเหตุของปัญหา, การแก้ไข และวันที่แก้ไข '
@@ -583,7 +583,7 @@ class Builder:
                  'การแก้ไขปัญหา', 'สถานะ', 'Type', 'ประเภท\nปัญหา', 'วันที่\nปฏิบัติงาน\nเสร็จสิ้น', 'หมายเหตุ']
         keys = [None, 'วันที่แจ้ง', 'ใบสั่งงาน', 'เครื่องจักรอุปกรณ์', 'ลักษณะ', 'รายละเอียดการแจ้งซ่อม', 'สาเหตุ',
                 'การแก้ไขปัญหา', 'สถานะ', 'Type', 'ประเภทปัญหา', 'วันที่ปฏิบัติงานเสร็จสิ้น', 'พนักงาน']
-        w = [0.8, 1.45, 1.55, 2.0, 2.1, 2.0, 1.7, 2.3, 1.2, 0.95, 1.1, 1.45, 2.0]
+        w = [0.8, 1.45, 1.55, 2.0, 2.0, 1.9, 1.7, 2.1, 1.5, 1.1, 1.45, 1.45, 1.85]
         total = self.pw - MARGIN_WIDE['left'] - MARGIN_WIDE['right']
         k = total / sum(w)
         w = [x * k for x in w]
