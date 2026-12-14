@@ -506,8 +506,10 @@ def assemble(pdf_base, final_pdf, lay, photo_pages, ph_texts):
             if expect not in stamp_cache:
                 stamp_cache[expect] = pdfops.render_stamp(pdf_base, i, box)
             ov = pdfops.make_overlay(pw, ph_, box, stamp_cache[expect])
-            pg.merge_page(ov)
+            wp = w.add_page(pg)          # pypdf 7: ต้องใส่หน้าเข้า writer ก่อนจึงจะ merge ได้
+            wp.merge_page(ov)
             restamped.append((key, printed, expect))
+            continue
         w.add_page(pg)
     w.add_metadata({'/Title': os.path.splitext(os.path.basename(final_pdf))[0]})
     with open(final_pdf, 'wb') as fh:

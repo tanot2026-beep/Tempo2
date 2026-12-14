@@ -2,7 +2,7 @@ python-docx
 openpyxl
 xlrd
 matplotlib
-pypdf
+pypdf>=6,<7
 reportlab
 pypdfium2
 Pillow
