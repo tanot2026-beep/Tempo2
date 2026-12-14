@@ -24,7 +24,17 @@ def photo_key(filename):
     return None
 
 
-def classify(name):
+def has_images(path, minimum=2):
+    """ไฟล์ Excel ที่มีรูปฝังอยู่ (xl/media) = ไฟล์รูปถ่าย ไม่ใช่ตารางข้อมูล"""
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as z:
+            return sum(1 for n in z.namelist() if n.startswith('xl/media/')) >= minimum
+    except Exception:
+        return False
+
+
+def classify(name, path=None):
     """-> (kind, key) หรือ None ; kind: excel / cm / signin / photo"""
     if name.startswith('~$') or name.startswith('.'):
         return None
@@ -32,6 +42,8 @@ def classify(name):
     ext = ext.lower()
     if ext in EXCEL_EXT:
         s = stem.strip().lower()
+        if path and photo_key(name) and not name.startswith('รายงาน') and has_images(path):
+            return ('photo', photo_key(name))
         if s in SYSTEM_KEYS or s == 'network':
             return ('excel', s)
         if s.startswith('cm_') or s.startswith('cm '):
@@ -70,7 +82,7 @@ def scan(paths, exclude=()):
     for f in files:
         if os.path.normpath(f) in exclude:
             continue
-        c = classify(os.path.basename(f))
+        c = classify(os.path.basename(f), f)
         if c:
             found.setdefault(c, []).append(f)
     newest = lambda lst: max(lst, key=os.path.getmtime)

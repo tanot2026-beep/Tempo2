@@ -32,8 +32,10 @@ def discover_photos(folder, warn):
     for f in sorted(os.listdir(folder), key=natural):
         p = os.path.join(folder, f)
         ext = os.path.splitext(f)[1].lower()
-        if not os.path.isfile(p) or f.startswith('~$') or ext not in ('.pdf', '.docx'):
+        if not os.path.isfile(p) or f.startswith('~$') or ext not in ('.pdf', '.docx', '.xlsx', '.xlsm', '.xls'):
             continue
+        if ext in ('.xlsx', '.xlsm', '.xls') and not __import__('scanner').has_images(p):
+            continue            # ตาราง Excel ธรรมดา ไม่ใช่ไฟล์รูป
         low = f.lower()
         hit = None
         for k in ('website', 'network', 'water', 'rain', 'flood', 'flow', 'tunnel', 'pump', 'web'):
@@ -289,7 +291,9 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
     web_pdf = None
     if photos['website']:
         w = photos['website'][0]
-        if w.lower().endswith('.docx'):
+        if w.lower().endswith(('.xlsx', '.xlsm', '.xls')):
+            web_pdf = pdfops.xlsx_to_pdf(w, os.path.join(work, 'web'), args.converter)
+        elif w.lower().endswith('.docx'):
             web_pdf = pdfops.docx_to_pdf(w, os.path.join(work, 'web'), args.converter)
         else:
             web_pdf = w
@@ -300,6 +304,9 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
             if f.lower().endswith('.docx'):
                 print('   แปลง %s เป็น PDF' % os.path.basename(f))
                 conv.append(pdfops.docx_to_pdf(f, os.path.join(work, 'photo_' + k), args.converter))
+            elif f.lower().endswith(('.xlsx', '.xlsm', '.xls')):
+                print('   แปลง %s เป็น PDF' % os.path.basename(f))
+                conv.append(pdfops.xlsx_to_pdf(f, os.path.join(work, 'photo_' + k), args.converter))
             else:
                 conv.append(f)
         photos[k] = conv
@@ -495,7 +502,7 @@ def assemble(pdf_base, final_pdf, lay, photo_pages, ph_texts):
             need = False
         if need:
             pw, ph_ = float(pg.mediabox.width), float(pg.mediabox.height)
-            box = (pw - 175, 17, pw - 55, 47)
+            box = (pw - 175, 14, pw - 22, 50)
             if expect not in stamp_cache:
                 stamp_cache[expect] = pdfops.render_stamp(pdf_base, i, box)
             ov = pdfops.make_overlay(pw, ph_, box, stamp_cache[expect])

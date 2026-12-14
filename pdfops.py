@@ -31,6 +31,54 @@ try {
 """
 
 
+_PS_XL = r"""
+$ErrorActionPreference = 'Stop'
+$x = New-Object -ComObject Excel.Application
+try {
+  $x.Visible = $false; $x.DisplayAlerts = $false
+  $x.AutomationSecurity = 3          # ไม่รันแมโครในไฟล์
+  $wb = $x.Workbooks.Open($env:AMR_IN, 0, $true)
+  $wb.ExportAsFixedFormat(0, $env:AMR_OUT)
+  $wb.Close($false)
+} finally { $x.Quit() }
+"""
+
+
+def _office_via_powershell(src, out, script):
+    fd, ps = tempfile.mkstemp(suffix='.ps1')
+    with os.fdopen(fd, 'w', encoding='utf-8-sig') as f:
+        f.write(script)
+    env = dict(os.environ, AMR_IN=os.path.abspath(src), AMR_OUT=os.path.abspath(out))
+    try:
+        r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps],
+                           env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1500, creationflags=_NOWIN)
+    finally:
+        try:
+            os.remove(ps)
+        except OSError:
+            pass
+    if r.returncode != 0 or not os.path.exists(out):
+        msg = (r.stderr or r.stdout or b'').decode('utf-8', 'replace').strip().splitlines()
+        raise RuntimeError(msg[0][:160] if msg else 'exit %s' % r.returncode)
+    return True
+
+
+def xlsx_to_pdf(xl, outdir, mode='auto', log=print):
+    """ไฟล์ Excel รูปถ่าย (.xlsm/.xlsx ที่มีรูปฝัง) -> PDF ตามที่ตั้งค่าพิมพ์ไว้ ; ใช้ Excel ถ้ามี ไม่งั้น LibreOffice"""
+    os.makedirs(outdir, exist_ok=True)
+    out = os.path.join(outdir, os.path.splitext(os.path.basename(xl))[0] + '.pdf')
+    if os.path.exists(out):
+        os.remove(out)
+    if mode in ('auto', 'word') and sys.platform == 'win32':
+        try:
+            log('  แปลงไฟล์ Excel รูปถ่ายเป็น PDF ด้วย Microsoft Excel ...')
+            if _office_via_powershell(xl, out, _PS_XL):
+                return out
+        except Exception as e:
+            log('  ใช้ Excel ไม่ได้ (%s) -> ลอง LibreOffice' % e)
+    return docx_to_pdf(xl, outdir, 'libreoffice', log)
+
+
 def _word_via_powershell(docx, out):
     """เรียก Microsoft Word ผ่าน PowerShell (มีในทุกเครื่อง Windows) ไม่ต้องพึ่งไลบรารีเพิ่ม"""
     fd, ps = tempfile.mkstemp(suffix='.ps1')
@@ -136,7 +184,11 @@ STAMP_RE = re.compile(r'ห\s*น\s*[^\d\n]{0,14}?(\d{1,4})')
 
 def stamped_number(text):
     m = STAMP_RE.search(text[:220])
-    return int(m.group(1)) if m else None
+    if not m:
+        return None
+    if re.match(r'\s*\+\s*\d', text[:220][m.end():]):      # เช่น "378+35" จากไฟล์ Excel -> ถือว่าไม่ตรงเสมอ
+        return -1
+    return int(m.group(1))
 
 
 def locate_codes(page_texts, codes):
