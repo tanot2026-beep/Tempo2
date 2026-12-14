@@ -177,6 +177,7 @@ class H(BaseHTTPRequestHandler):
             with open(p, 'rb') as f:
                 return self._send(200, f.read(), 'image/png')
         if u.path == '/api/config':
+            S['last_ping'] = time.time()
             y = time.localtime().tm_year + 543
             return self._send(200, dict(font=CONFIG['font'], months=TH_MONTHS, years=[y - 1, y, y + 1],
                                         month=time.localtime().tm_mon, year=y))
@@ -245,6 +246,9 @@ class H(BaseHTTPRequestHandler):
                     return self._send(200, {'error': 'ไม่พบไฟล์'})
                 open_path(target)
                 return self._send(200, {'ok': True})
+            if u.path == '/api/bye':
+                S['bye'] = time.time()
+                return self._send(200, {'ok': True})
             if u.path == '/api/ping':
                 S['last_ping'] = time.time()
                 return self._send(200, {'ok': True})
@@ -264,11 +268,17 @@ class H(BaseHTTPRequestHandler):
         self._send(404, {'error': 'not found'})
 
 
-def watchdog(idle=180):
-    """ปิดโปรแกรมเองเมื่อปิดหน้าต่างเบราว์เซอร์ไปนานโดยไม่มีงานค้าง"""
+def watchdog(idle=150):
+    """ปิดโปรแกรมเองเมื่อปิดหน้าต่างเบราว์เซอร์แล้ว (ไม่มีสัญญาณจากหน้าเว็บ) และไม่มีงานค้าง"""
     while True:
-        time.sleep(5)
-        if JOB['status'] != 'running' and time.time() - S['last_ping'] > idle:
+        time.sleep(1)
+        if JOB['status'] == 'running':
+            continue
+        now = time.time()
+        bye = S.get('bye')
+        if bye and S['last_ping'] < bye and now - bye > 4:        # ปิดหน้าต่างแล้วไม่มีใครกลับมา
+            os._exit(0)
+        if now - S['last_ping'] > idle:
             os._exit(0)
 
 
@@ -285,6 +295,7 @@ def main():
     url = 'http://127.0.0.1:%d/' % port
     print('เปิดที่ ' + url)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    S['last_ping'] = time.time()
     if not a.no_watchdog:
         threading.Thread(target=watchdog, daemon=True).start()
     if a.no_open:
@@ -293,10 +304,10 @@ def main():
     proc = open_app_window(url)
     if proc:
         S['browser'] = proc
-        proc.wait()               # ปิดหน้าต่าง = ปิดโปรแกรม (ถ้าไม่มีงานค้าง)
-        while JOB['status'] == 'running':
-            time.sleep(2)
-        os._exit(0)
+        # Edge/Chrome บางเครื่องส่งต่อให้โปรเซสอื่นแล้วโปรเซสนี้จบทันที จึงไม่ใช้ proc.wait()
+        # ปิดโปรแกรมด้วยสัญญาณ /api/bye จากหน้าเว็บ + watchdog แทน
+        while True:
+            time.sleep(3600)
     try:
         import webview            # ถ้าติดตั้ง pywebview ไว้จะเป็นหน้าต่างของโปรแกรมเอง
         webview.create_window('สร้างรายงานประจำเดือน', url, width=1100, height=760, min_size=(900, 640))
@@ -309,4 +320,13 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except BaseException:
+        try:
+            os.makedirs(WORK_ROOT, exist_ok=True)
+            with open(os.path.join(WORK_ROOT, 'app.log'), 'a', encoding='utf-8') as f:
+                f.write(traceback.format_exc() + '\n')
+        except OSError:
+            pass
+        raise

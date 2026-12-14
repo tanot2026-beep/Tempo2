@@ -391,7 +391,9 @@ $('again').onclick = async () => { await api('/api/reset'); scan = null; drawChi
   $('month').value = c.month; $('year').value = c.year; $('font').value = c.font;
   $('lTH').onclick = () => setLang('th'); $('lEN').onclick = () => setLang('en');
   applyLang();
-  setInterval(() => api('/api/ping'), 5000);
+  api('/api/ping');
+  setInterval(() => api('/api/ping'), 4000);
+  addEventListener('pagehide', () => navigator.sendBeacon('/api/bye', new Blob(['{}'], {type:'application/json'})));
 })();
 </script>
 </body>
