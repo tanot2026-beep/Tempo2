@@ -10,16 +10,46 @@ BLUE, ORANGE, GREY = '#5B9BD5', '#ED7D31', '#A5A5A5'
 _font_ready = False
 
 
-def setup_font(font_files):
+_THAI_PREF = ['TH Sarabun New', 'THSarabunNew', 'TH SarabunPSK', 'Leelawadee UI', 'Leelawadee', 'Tahoma', 'Angsana New',
+              'Cordia New', 'Browallia New', 'Noto Sans Thai', 'Noto Serif Thai', 'Norasi', 'Loma', 'Garuda', 'Tlwg Typo',
+              'Umpush', 'Waree', 'Kinnari', 'Sawasdee']
+
+
+def _has_thai(path):
+    try:
+        cm = font_manager.get_font(path).get_charmap()
+        return 0x0E01 in cm and 0x0E33 in cm and 0x0E49 in cm
+    except Exception:
+        return False
+
+
+def setup_font(font_files, name=None):
+    """เลือกฟอนต์สำหรับกราฟ ต้องมีตัวอักษรไทยจริง: ไฟล์ฟอนต์ที่ให้มา -> ชื่อฟอนต์ที่ตั้งไว้ -> ฟอนต์ไทยอื่นที่มีในเครื่อง
+    (ถ้าไม่มีฟอนต์ไทยเลย กราฟจะเป็นกล่องสี่เหลี่ยมแทนตัวอักษร)"""
     global _font_ready
+    chosen = None
     for f in font_files:
-        if os.path.exists(f):
+        if os.path.exists(f) and _has_thai(f):
             font_manager.fontManager.addfont(f)
-            name = font_manager.FontProperties(fname=f).get_name()
-            plt.rcParams['font.family'] = [name, 'DejaVu Sans']
-            _font_ready = True
-            return name
-    return None
+            chosen = font_manager.FontProperties(fname=f).get_name()
+            break
+    if chosen is None:
+        by_name = {}
+        for ft in font_manager.fontManager.ttflist:
+            if ft.name not in by_name and _has_thai(ft.fname):
+                by_name[ft.name] = ft.fname
+        order = ([name] if name else []) + _THAI_PREF
+        for n in order:
+            if n in by_name:
+                chosen = n
+                break
+        if chosen is None and by_name:
+            chosen = sorted(by_name)[0]
+    if chosen:
+        plt.rcParams['font.family'] = [chosen, 'DejaVu Sans']
+        _font_ready = True
+    return chosen
+
 
 from matplotlib.patches import Polygon
 

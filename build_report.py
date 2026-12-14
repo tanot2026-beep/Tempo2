@@ -485,8 +485,12 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
                station_pages={}, toc=[], period_text='')
     last_day = __import__('calendar').monthrange(be - 543, month)[1]
     ctx['period_text'] = '1 %s %d – %d %s %d' % (month_name, be, last_day, month_name, be)
+    _cf = charts.setup_font(CONFIG['font_files'], CONFIG['font'])
+    print('   ฟอนต์กราฟ: %s' % (_cf or 'ไม่พบฟอนต์ไทย!'))
+    if not _cf:
+        warn('ไม่พบฟอนต์ภาษาไทยสำหรับกราฟ -> ตัวอักษรไทยในกราฟจะเป็นกล่อง ให้ติดตั้งฟอนต์ TH Sarabun New')
     make_charts(ctx, os.path.join(work, 'charts'))
-    charts.setup_font(CONFIG['font_files'])
+
     P(38)
 
     # ---------- 4) docx 2 รอบ: รอบแรกวัดตำแหน่งหน้า รอบสองใส่เลขหน้าจริง
