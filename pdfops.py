@@ -159,7 +159,9 @@ def texts_fast(path):
             out.append(tp.get_text_range() or '')
             tp.close()
         pdf.close()
-        return out
+        if any(x.strip() for x in out):
+            return out
+        return texts(path)
     except Exception:
         return texts(path)
 

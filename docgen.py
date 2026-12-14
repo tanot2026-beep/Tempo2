@@ -4,6 +4,7 @@
 หน้ารูปภาพ (PDF ที่ผู้ใช้ทำเอง) จะถูกจองที่ไว้ด้วย "หน้าว่างสำรอง" จำนวนเท่ากับจำนวนหน้าของ PDF
 เพื่อให้เลขหน้าถูกต้อง แล้ว pdfops.py จะสลับหน้าจริงเข้าไปตอนทำ PDF สุดท้าย
 """
+import copy
 import math, datetime as dt
 from docx import Document
 from docx.shared import Pt, Cm, RGBColor, Emu
@@ -32,7 +33,26 @@ def _fonts(rpr, name):
         rf.set(qn(a), name)
 
 
+_RPR = {}
+
+
 def fmt_run(run, size=16, bold=False, color=None, italic=False):
+    """ตั้งฟอนต์/ขนาด/สี ให้ run -- สร้างครั้งแรกด้วยวิธีช้า แล้วคัดลอก rPr ที่ได้ไปใช้ซ้ำ (เร็วกว่ามาก)"""
+    key = (size, bool(bold), color, bool(italic), CONFIG['font'])
+    proto = _RPR.get(key)
+    if proto is None:
+        _fmt_run_slow(run, size, bold, color, italic)
+        rp = run._r.find(qn('w:rPr'))
+        _RPR[key] = copy.deepcopy(rp)
+        return run
+    old = run._r.find(qn('w:rPr'))
+    if old is not None:
+        run._r.remove(old)
+    run._r.insert(0, copy.deepcopy(proto))
+    return run
+
+
+def _fmt_run_slow(run, size=16, bold=False, color=None, italic=False):
     rpr = run._r.get_or_add_rPr()
     _fonts(rpr, CONFIG['font'])
     run.font.size = Pt(size)
@@ -150,6 +170,20 @@ def row_props(row, header=False, min_h=None, cant_split=True, exact=False):
         row.height_rule = WD_ROW_HEIGHT_RULE.EXACTLY if exact else WD_ROW_HEIGHT_RULE.AT_LEAST
 
 
+_PPR = {}
+
+
+def _cell_ppr(align):
+    proto = _PPR.get(align)
+    if proto is None:
+        from docx.oxml import parse_xml
+        from docx.oxml.ns import nsdecls
+        jc = {'center': 'center', 'left': 'left', 'right': 'right'}[align]
+        proto = parse_xml('<w:pPr %s><w:spacing w:before="0" w:after="0"/><w:jc w:val="%s"/></w:pPr>' % (nsdecls('w'), jc))
+        _PPR[align] = proto
+    return copy.deepcopy(proto)
+
+
 def write_cell(cell, text, size=14, bold=False, align='center', valign='center', color=None):
     cell.vertical_alignment = {'center': WD_ALIGN_VERTICAL.CENTER, 'top': WD_ALIGN_VERTICAL.TOP,
                                'bottom': WD_ALIGN_VERTICAL.BOTTOM}[valign]
@@ -158,10 +192,10 @@ def write_cell(cell, text, size=14, bold=False, align='center', valign='center',
     for i, ln in enumerate(lines):
         if i:
             p = cell.add_paragraph()
-        p.paragraph_format.space_before = Pt(0)
-        p.paragraph_format.space_after = Pt(0)
-        p.alignment = {'center': WD_ALIGN_PARAGRAPH.CENTER, 'left': WD_ALIGN_PARAGRAPH.LEFT,
-                       'right': WD_ALIGN_PARAGRAPH.RIGHT}[align]
+        old = p._p.find(qn('w:pPr'))
+        if old is not None:
+            p._p.remove(old)
+        p._p.insert(0, _cell_ppr(align))
         if ln:
             fmt_run(p.add_run(ln), size, bold, color)
 

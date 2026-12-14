@@ -6,6 +6,7 @@
 อ่านข้อมูลจาก: ตาราง Excel (Water/Rain/Flood/Flow/Tunnel/Pump/Network), CM_*.xls, ลงชื่อปฏิบัติงาน*.xls
 และไฟล์ PDF รูปภาพที่ทำเองไว้ (โฟลเดอร์ รูปภาพ) แล้วออกเป็น Word + PDF ฉบับสมบูรณ์ พร้อมสารบัญและเลขหน้าอัตโนมัติ
 """
+import json
 import argparse, os, re, sys, glob, shutil, time, datetime as dt
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -233,6 +234,37 @@ def main():
         docx_only=args.docx_only, font=args.font)
 
 
+def _seed_key(month, be, photo_n, tabs):
+    import hashlib
+    parts = [month, be, CONFIG['font'], sorted(photo_n.items()),
+             sorted((k, [r['code'] for r in t['rows']]) for k, t in tabs.items())]
+    return hashlib.md5(repr(parts).encode('utf-8')).hexdigest()[:16]
+
+
+def _seed_file(key):
+    import tempfile
+    return os.path.join(tempfile.gettempdir(), 'amr_report_app', 'seed_%s.json' % key)
+
+
+def _seed_load(key):
+    try:
+        with open(_seed_file(key), encoding='utf-8') as f:
+            d = json.load(f)
+        return dict(pages=d['pages'], sp=d['sp'])
+    except Exception:
+        return None
+
+
+def _seed_save(key, pages, sp):
+    try:
+        f = _seed_file(key)
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        with open(f, 'w', encoding='utf-8') as fh:
+            json.dump(dict(pages=dict(pages), sp=dict(sp)), fh)
+    except Exception:
+        pass
+
+
 def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_only=False, font=None,
         want_docx=True, want_pdf=True, progress=None, log=print, cancel=None):
     """สร้างรายงาน คืน dict(docx, pdf, qa, out, issues) ; progress(pct, total_pages=None) ; cancel() -> bool"""
@@ -346,7 +378,7 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
             continue
         T = []
         for f in photos[k]:
-            T += pdfops.texts(f)
+            T += pdfops.texts_fast(f)
         ph_texts[k] = T
     for s in SYSTEMS:
         k = s['key']
@@ -400,6 +432,14 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
     ctx['station_pages'] = _Seed()
     prev_sig = None
     lay = None
+    # เคยทำรายงานโครงสร้างเดียวกันแล้ว (เช่น แก้ข้อมูลแล้วสั่งใหม่) -> ใช้เลขหน้าเดิมเป็นค่าเริ่มต้น ได้ผลถูกตั้งแต่รอบแรก (ข้ามอีกรอบหนึ่ง)
+    seed_key = _seed_key(month, be, photo_n, tabs)
+    cached = _seed_load(seed_key)
+    used_seed = None
+    if cached and not args.docx_only:
+        pages, ctx['station_pages'] = dict(cached['pages']), dict(cached['sp'])
+        used_seed = (dict(pages), dict(ctx['station_pages']))
+        print('   ใช้เลขหน้าจากการสร้างครั้งก่อน (ทำรอบเดียว ถ้าตรงกัน)')
     for rnd in (1, 2, 3):
         P(38 + (rnd - 1) * 14, total_pages=(lay or {}).get('total'))
         print('[5/6] สร้าง Word รอบที่ %d' % rnd)
@@ -434,6 +474,8 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
         sig = (tuple(sorted(pages.items())), tuple((k, v[0]) for k, v in sorted(ph.items())), lay['total'])
         print('   จำนวนหน้ารวม %d หน้า (สารบัญ %d หน้า + เนื้อหา %d หน้า)' % (lay['total'], tp, lay['total'] - tp))
         P(38 + (rnd - 1) * 14 + 13, total_pages=lay['total'])
+        if used_seed and rnd == 1 and used_seed == (pages, sp):
+            break            # เลขหน้าที่ใส่ไว้ตรงกับผลจริงแล้ว
         if sig == prev_sig:
             break
         prev_sig = sig
@@ -441,6 +483,7 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
         print('เสร็จ (เฉพาะ Word): ' + docx_path)
         return dict(docx=docx_path, pdf=None, qa=None, out=out, issues=len(warns))
 
+    _seed_save(seed_key, pages, ctx['station_pages'])
     # ---------- 5) ประกอบ PDF สุดท้าย
     P(80, total_pages=lay['total'])
     print('[6/6] ประกอบ PDF ฉบับสมบูรณ์')
