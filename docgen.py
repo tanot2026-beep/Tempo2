@@ -98,12 +98,57 @@ def para(container, text='', size=16, bold=False, align=None, first_indent=None,
     return p
 
 
+_ORDER = {
+    'tcPr': ['cnfStyle', 'tcW', 'gridSpan', 'hMerge', 'vMerge', 'tcBorders', 'shd', 'noWrap', 'tcMar', 'textDirection',
+             'tcFitText', 'vAlign', 'hideMark'],
+    'tblPr': ['tblStyle', 'tblpPr', 'tblOverlap', 'bidiVisual', 'tblStyleRowBandSize', 'tblStyleColBandSize', 'tblW', 'jc',
+              'tblCellSpacing', 'tblInd', 'tblBorders', 'shd', 'tblLayout', 'tblCellMar', 'tblLook', 'tblCaption',
+              'tblDescription'],
+    'rPr': ['rStyle', 'rFonts', 'b', 'bCs', 'i', 'iCs', 'caps', 'smallCaps', 'strike', 'dstrike', 'outline', 'shadow',
+            'emboss', 'imprint', 'noProof', 'snapToGrid', 'vanish', 'webHidden', 'color', 'spacing', 'w', 'kern',
+            'position', 'sz', 'szCs', 'highlight', 'u', 'effect', 'bdr', 'shd', 'fitText', 'vertAlign', 'rtl', 'cs',
+            'em', 'lang', 'eastAsianLayout', 'specVanish', 'oMath'],
+    'pPr': ['pStyle', 'keepNext', 'keepLines', 'pageBreakBefore', 'framePr', 'widowControl', 'numPr',
+            'suppressLineNumbers', 'pBdr', 'shd', 'tabs', 'suppressAutoHyphens', 'kinsoku', 'wordWrap',
+            'overflowPunct', 'topLinePunct', 'autoSpaceDE', 'autoSpaceDN', 'bidi', 'adjustRightInd', 'snapToGrid',
+            'spacing', 'ind', 'contextualSpacing', 'mirrorIndents', 'suppressOverlap', 'jc', 'textDirection',
+            'textAlignment', 'textboxTightWrap', 'outlineLvl', 'divId', 'cnfStyle', 'rPr', 'sectPr', 'pPrChange'],
+}
+
+
+def normalize_order(root):
+    """เรียงลูกของ tcPr/tblPr/rPr/pPr ตามลำดับของ schema Word และลบตัวซ้ำ
+    (Word เข้มงวดกว่า LibreOffice: ถ้าลำดับผิด จะข้ามบางส่วน เช่น เส้นขอบตาราง)"""
+    W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
+    for tag, order in _ORDER.items():
+        idx = {W + n: i for i, n in enumerate(order)}
+        for el in root.iter(W + tag):
+            kids = list(el)
+            if len(kids) < 2:
+                continue
+            seen, keep = set(), []
+            for k in reversed(kids):          # ตัวที่ซ้ำ ให้ตัวหลังสุดชนะ
+                if k.tag in idx and k.tag in seen:
+                    continue
+                seen.add(k.tag)
+                keep.append(k)
+            keep.reverse()
+            keep.sort(key=lambda k: idx.get(k.tag, 999))
+            if keep != kids:
+                for k in kids:
+                    el.remove(k)
+                for k in keep:
+                    el.append(k)
+
+
 def set_cell_borders(cell, sz=4, color='000000'):
     tcPr = cell._tc.get_or_add_tcPr()
     b = tcPr.find(qn('w:tcBorders'))
     if b is None:
         b = OxmlElement('w:tcBorders')
         tcPr.append(b)
+    for old in list(b):
+        b.remove(old)
     for side in ('top', 'left', 'bottom', 'right'):
         e = OxmlElement('w:' + side)
         e.set(qn('w:val'), 'single'); e.set(qn('w:sz'), str(sz)); e.set(qn('w:space'), '0'); e.set(qn('w:color'), color)
@@ -608,4 +653,11 @@ class Builder:
         para(d, CONFIG['certificate_text'], 16, first_indent=1.27, align='justify')
 
     def save(self, path):
+        normalize_order(self.doc.element)
+        for sec in self.doc.sections:
+            for part in (sec.header, sec.footer, sec.first_page_header, sec.first_page_footer):
+                try:
+                    normalize_order(part._element)
+                except Exception:
+                    pass
         self.doc.save(path)
