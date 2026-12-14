@@ -63,12 +63,86 @@ def _office_via_powershell(src, out, script):
     return True
 
 
+def normalize_photo_xlsx(src, dst, per_page=2, log=print):
+    """ไฟล์ Excel รูปถ่าย: ใส่ตัวแบ่งหน้า (Page Break) ให้ข้อมูลของแต่ละสถานีไม่ถูกตัดกลางรูป
+    หาจุดเริ่มสถานีจากรหัส (เช่น FW.BBU.01) แล้วจัดหน้าละ per_page สถานี และลดสเกลให้พอดีหน้า
+    คืน True ถ้าปรับแล้วบันทึกที่ dst"""
+    import zipfile, openpyxl
+    code = re.compile(r'[A-Z]{2,5}\.[A-Z0-9]{2,4}\.\d\d')
+    try:
+        wb = openpyxl.load_workbook(src, read_only=True)
+        ws = wb.worksheets[0]
+        starts = []
+        last_row = 0
+        for row in ws.iter_rows():
+            for c in row:
+                if isinstance(c.value, str) and c.value.strip():
+                    last_row = max(last_row, c.row)
+                    if code.search(c.value) and (not starts or starts[-1] != c.row):
+                        starts.append(c.row)
+        wb.close()
+        starts = sorted(set(starts))
+        if len(starts) < 2:
+            return False
+        z = zipfile.ZipFile(src)
+        sheet_name = 'xl/worksheets/sheet1.xml'
+        if sheet_name not in z.namelist():
+            return False
+        xml = z.read(sheet_name).decode('utf-8')
+        m = re.search(r'<sheetFormatPr[^>]*defaultRowHeight="([\d.]+)"', xml)
+        default_h = float(m.group(1)) if m else 15.0
+        heights = {int(r): float(h) for r, h in re.findall(r'<row r="(\d+)"[^>]*?\bht="([\d.]+)"', xml)}
+        H = lambda r: heights.get(r, default_h)
+        title_rows = re.search(r'Print_Titles[^>]*>[^<]*\$(\d+):\$(\d+)', z.read('xl/workbook.xml').decode('utf-8'))
+        t1, t2 = (int(title_rows.group(1)), int(title_rows.group(2))) if title_rows else (0, 0)
+        titles_h = sum(H(r) for r in range(t1, t2 + 1)) if t1 else 0
+        # ช่วงแถวของแต่ละสถานี
+        ends = [b - 1 for b in starts[1:]] + [max(last_row, starts[-1])]
+        spans = list(zip(starts, ends))
+        pm = re.search(r'<pageMargins[^>]*top="([\d.]+)"[^>]*bottom="([\d.]+)"', xml) or re.search(r'<pageMargins[^>]*bottom="([\d.]+)"[^>]*top="([\d.]+)"', xml)
+        top = float(re.search(r'<pageMargins[^>]*\btop="([\d.]+)"', xml).group(1)) if 'top="' in xml else 0.75
+        bot = float(re.search(r'<pageMargins[^>]*\bbottom="([\d.]+)"', xml).group(1)) if 'bottom="' in xml else 0.75
+        ps = re.search(r'<pageSetup[^>]*paperSize="(\d+)"', xml)
+        page_h_pt = {'9': 841.9, '8': 1190.6, '1': 792.0, '5': 1008.0}.get(ps.group(1) if ps else '9', 841.9)
+        avail = page_h_pt - (top + bot) * 72 - 6
+        cur = re.search(r'<pageSetup[^>]*\bscale="(\d+)"', xml)
+        cur_scale = int(cur.group(1)) if cur else 100
+        for n in (per_page, 1):
+            groups = [spans[i:i + n] for i in range(0, len(spans), n)]
+            need = max(titles_h + sum(sum(H(r) for r in range(a, b + 1)) for a, b in g) for g in groups)
+            scale = min(cur_scale, int(avail / need * 100))
+            if scale >= 70:
+                break
+        brks = ''.join('<brk id="%d" max="16383" man="1"/>' % g[-1][1] for g in groups[:-1])
+        xml = re.sub(r'<rowBreaks.*?</rowBreaks>', '', xml, flags=re.S)
+        ins = '<rowBreaks count="%d" manualBreakCount="%d">%s</rowBreaks>' % (len(groups) - 1, len(groups) - 1, brks)
+        if '</headerFooter>' in xml:
+            xml = xml.replace('</headerFooter>', '</headerFooter>' + ins, 1)
+        else:
+            xml = re.sub(r'(<pageSetup[^>]*/>)', r'\1' + ins, xml, count=1)
+        xml = re.sub(r'(<pageSetup[^>]*?)\bscale="\d+"', r'\1scale="%d"' % scale, xml, count=1)
+        zout = zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED)
+        for it in z.infolist():
+            zout.writestr(it, xml.encode('utf-8') if it.filename == sheet_name else z.read(it.filename))
+        zout.close()
+        z.close()
+        log('  จัดหน้าไฟล์ Excel รูปถ่าย: %d สถานี -> %d หน้า (หน้าละ %d สถานี, สเกล %d%%)' % (len(spans), len(groups), n, scale))
+        return True
+    except Exception as e:
+        log('  ปรับตัวแบ่งหน้าไฟล์ Excel รูปถ่ายไม่ได้ (%s) -> ใช้ค่าเดิมในไฟล์' % e)
+        return False
+
+
 def xlsx_to_pdf(xl, outdir, mode='auto', log=print):
     """ไฟล์ Excel รูปถ่าย (.xlsm/.xlsx ที่มีรูปฝัง) -> PDF ตามที่ตั้งค่าพิมพ์ไว้ ; ใช้ Excel ถ้ามี ไม่งั้น LibreOffice"""
     os.makedirs(outdir, exist_ok=True)
     out = os.path.join(outdir, os.path.splitext(os.path.basename(xl))[0] + '.pdf')
     if os.path.exists(out):
         os.remove(out)
+    norm = os.path.join(outdir, os.path.splitext(os.path.basename(xl))[0] + '_fit' + os.path.splitext(xl)[1])
+    if normalize_photo_xlsx(xl, norm, log=log):
+        xl = norm
+        out = os.path.join(outdir, os.path.splitext(os.path.basename(xl))[0] + '.pdf')
     if mode in ('auto', 'word') and sys.platform == 'win32':
         try:
             log('  แปลงไฟล์ Excel รูปถ่ายเป็น PDF ด้วย Microsoft Excel ...')

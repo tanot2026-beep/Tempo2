@@ -265,6 +265,62 @@ def _seed_save(key, pages, sp):
         pass
 
 
+NETWORK_WHO = 'กิตติศักดิ์'
+
+
+def network_from_text(T, month, be, warn):
+    """สร้างแถวตารางที่ 7 จากข้อความในไฟล์รูปเครือข่าย (กรณีไม่มี Network.xlsx)
+    วันที่มาจากหัวข้อ เช่น "RADAR.NC เรดาร์หนองจอก (7/11/2569)" ; ผู้ปฏิบัติงานใช้ค่าคงที่"""
+    dre = re.compile(r'\(?\s*(\d{1,2})\s*/\s*(\d{1,2})\s*/\s*(\d{4})\s*\)?')
+    def mk(d, m_, y):
+        try:
+            return dt.datetime((y - 543) if y > 2400 else y, m_, d)
+        except ValueError:
+            return None
+    flat = [(i, ln) for i, t in enumerate(T) for ln in t.splitlines()]
+    def find_date(code, span=3):
+        for n, (i, ln) in enumerate(flat):
+            if code in ln:
+                for _, l2 in flat[n:n + span]:
+                    m = dre.search(l2)
+                    if m:
+                        return mk(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+                return None
+        return None
+    rows = []
+    def add(code, name, date, hint=None):
+        rows.append(dict(no=len(rows) + 1, code=code, name=name, date=date, who=NETWORK_WHO, note='', closed=False,
+                         row=len(rows), hint=hint))
+    nc, nk = find_date('RADAR.NC'), find_date('RADAR.NK')
+    if nc:
+        add('RADAR.NC', 'สถานีเรดาร์หนองจอก', nc)
+    if nk:
+        add('RADAR.NK', 'สถานีเรดาร์หนองแขม', nk)
+    cen = find_date('CEN.02', 4)
+    if cen and cen.month != month:
+        # วันที่ในหัวข้อไม่ใช่เดือนที่ทำรายงาน (อาจพิมพ์ผิด) -> หาวันที่ถัดไปของเดือนนั้น
+        alt = None
+        n0 = next(n for n, (_, ln) in enumerate(flat) if 'CEN.02' in ln)
+        for _, ln in flat[n0 + 1:]:
+            for m in dre.finditer(ln):
+                d_ = mk(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+                if d_ and d_.month == month and (alt is None):
+                    alt = d_
+        warn('CEN.02: วันที่ในไฟล์รูปเครือข่ายคือ %s (ไม่ใช่เดือนที่ทำรายงาน)%s' % (
+            cen.strftime('%d/%m/%Y'), (' -> ใช้ %s' % alt.strftime('%d/%m/%Y')) if alt else ''))
+        cen = alt or cen
+    if any('CEN.02' in ln for _, ln in flat):
+        add('DDS.02', 'ศูนย์ปฏิบัติการป้องกันน้ำท่วมธนบุรี', cen, 'CEN.02')
+    gdate = nk or nc
+    for code, key in (('Generator 1', 'เครื่องสีน้ำเงิน'), ('Generator 2', 'เครื่องสีขาว')):
+        pg = next((i for i, t in enumerate(T) if key in t.replace(' ', '')), None)
+        if pg is not None:
+            add(code, 'ศูนย์ปฏิบัติการป้องกันน้ำท่วม กทม 2', gdate, pg + 1)
+    if any(r['code'].startswith('Generator') for r in rows):
+        warn('Generator: ไฟล์รูปไม่ระบุวันที่ -> ใช้วันที่เดียวกับ RADAR.NK (%s) ตรวจสอบอีกครั้ง' % (gdate.strftime('%d/%m/%Y') if gdate else '-'))
+    return rows
+
+
 def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_only=False, font=None,
         want_docx=True, want_pdf=True, progress=None, log=print, cancel=None):
     """สร้างรายงาน คืน dict(docx, pdf, qa, out, issues) ; progress(pct, total_pages=None) ; cancel() -> bool"""
@@ -307,7 +363,8 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
     # ---------- 1) ข้อมูล
     print('[1/6] อ่านข้อมูล Excel')
     tabs = datasrc.load_system_tables(tdir, SYSTEMS, month, be, warn)
-    network = datasrc.load_network(tdir, month, be, warn)
+    net_warns = []
+    network = datasrc.load_network(tdir, month, be, net_warns.append)
     cm = datasrc.load_cm(inp, month, warn)
     signin = datasrc.load_signin(inp, month, be, warn)
     for k, t in tabs.items():
@@ -396,6 +453,13 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
                 d, m_, y = f[r['code']][1]
                 if (d, m_) != (r['date'].day, r['date'].month):
                     qa_date.append((k, r['code'], datasrc.fmt_date(r['date']), '%d/%d/%d' % (d, m_, y)))
+    if not network and 'network' in ph_texts:
+        network = network_from_text(ph_texts['network'], month, be, warn)
+        if network:
+            warn('ไม่มี Network.xlsx -> สร้างตารางที่ 7 จากไฟล์รูปเครือข่าย (วันที่ตามไฟล์ ผู้ปฏิบัติงาน "%s")' % NETWORK_WHO)
+    if not network:
+        for w in net_warns:
+            warn(w)
     net_hint = {}
     if 'network' in ph_texts and network:
         T = ph_texts['network']
