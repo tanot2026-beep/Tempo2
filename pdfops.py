@@ -288,28 +288,66 @@ def locate_codes(page_texts, codes):
     return found, dups
 
 
-def render_stamp(src_pdf, page_idx, box_pt, scale=5):
-    """ตัดภาพบริเวณเลขหน้า (x0,top,x1,bottom หน่วย pt จากบนซ้าย) จาก PDF ที่ Word/LO สร้าง -> PIL image"""
-    import pypdfium2 as pdfium
-    doc = pdfium.PdfDocument(src_pdf)
+def find_stamp_bbox(doc, page_idx):
+    """หาตำแหน่งข้อความ "หน้าที่ N" บนหน้า (pdfium document) -> (x0, top, x1, bottom) หน่วย pt วัดจากมุมบนซ้าย
+    หรือ None ถ้าไม่พบ (ใช้ตำแหน่งจริงของแต่ละหน้า เพราะขนาดกระดาษของไฟล์รูปแต่ละระบบไม่เท่ากัน)"""
+    try:
+        page = doc[page_idx]
+        w, h = page.get_size()
+        tp = page.get_textpage()
+        n = min(tp.count_chars(), 220)
+        t = tp.get_text_range(0, n)
+        m = STAMP_RE.search(t)
+        if not m:
+            return None
+        xs0, xs1, ys0, ys1 = [], [], [], []
+        for j in range(m.start(), m.end()):
+            l, b, r, tp_ = tp.get_charbox(j)
+            if r - l <= 0 or tp_ - b <= 0:
+                continue
+            xs0.append(l); xs1.append(r); ys0.append(b); ys1.append(tp_)
+        if not xs0:
+            return None
+        bb = (min(xs0), h - max(ys1), max(xs1), h - min(ys0))
+        if bb[1] > 150:                       # ไม่ใช่หัวกระดาษ
+            return None
+        return bb
+    except Exception:
+        return None
+
+
+def render_stamp(doc, page_idx, bbox, pad=1.5, scale=6):
+    """ตัดภาพบริเวณ "หน้าที่ N" จากหน้าของไฟล์ที่ Word/LO สร้าง (bbox จาก find_stamp_bbox) -> PIL image"""
     page = doc[page_idx]
     w, h = page.get_size()
-    x0, t, x1, b = box_pt
+    x0, t, x1, b = bbox
+    x0, t, x1, b = max(x0 - pad, 0), max(t - pad, 0), min(x1 + pad, w), min(b + pad, h)
     img = page.render(scale=scale, crop=(x0, h - b, w - x1, t)).to_pil()
-    doc.close()
-    return img
+    return img, (x1 - x0, b - t)
 
 
-def make_overlay(page_w, page_h, box_pt, img):
+def make_overlay(page_w, page_h, old_bbox, img, img_size, pad=3.0):
+    """ลบเลขหน้าเดิม (กล่องขาว) แล้ววางภาพ "หน้าที่ N" ใหม่ชิดขอบขวาเดิม ขนาดตัวอักษรใกล้เคียงของเดิม"""
     from reportlab.pdfgen import canvas
     from reportlab.lib.utils import ImageReader
+    ox0, ot, ox1, ob = old_bbox
+    iw, ih = img_size
+    oh = ob - ot
+    s = min(max((oh + 3.0) / ih, 0.7), 1.3)       # ปรับให้สูงเท่าเดิม (จำกัดช่วง)
+    nw, nh = iw * s, ih * s
+    nx1 = ox1 + 1.5
+    nx0 = nx1 - nw
+    cy = (ot + ob) / 2.0
+    nt, nb = cy - nh / 2.0, cy + nh / 2.0
+    bx0 = min(ox0, nx0) - pad
+    bx1 = max(ox1, nx1) + pad
+    bt = min(ot, nt) - pad / 2
+    bb = max(ob, nb) + pad / 2
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=(page_w, page_h))
-    x0, t, x1, b = box_pt
     c.setFillColorRGB(1, 1, 1)
-    c.setStrokeColorRGB(1, 1, 1)
-    c.rect(x0, page_h - b, x1 - x0, b - t, fill=1, stroke=0)
-    c.drawImage(ImageReader(img), x0, page_h - b, width=x1 - x0, height=b - t, mask='auto')
+    c.rect(bx0, page_h - bb, bx1 - bx0, bb - bt, fill=1, stroke=0)
+    c.drawImage(ImageReader(img), nx0, page_h - nb, width=nw, height=nh, mask='auto')
     c.save()
     buf.seek(0)
     return pypdf.PdfReader(buf).pages[0]

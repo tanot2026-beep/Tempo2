@@ -460,6 +460,8 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
         for f in photos[k]:
             T += pdfops.texts_fast(f)
         ph_texts[k] = T
+    if photo_pages.get('website'):
+        ph_texts['website'] = pdfops.texts_fast(photo_pages['website'][0][0])
     for s in SYSTEMS:
         k = s['key']
         if k not in tabs or k not in ph_texts:
@@ -618,6 +620,12 @@ def assemble(pdf_base, final_pdf, lay, photo_pages, ph_texts):
         if path not in readers:
             readers[path] = pypdf.PdfReader(path)
         return readers[path]
+    import pypdfium2 as pdfium
+    pdocs = {}
+    def D(path):
+        if path not in pdocs:
+            pdocs[path] = pdfium.PdfDocument(path)
+        return pdocs[path]
     base = R(pdf_base)
     w = pypdf.PdfWriter()
     restamped = []
@@ -630,23 +638,23 @@ def assemble(pdf_base, final_pdf, lay, photo_pages, ph_texts):
         f, pi = photo_pages[key][k]
         pg = R(f).pages[pi]
         expect = i - tp + 1
-        printed = pdfops.stamped_number(ph_texts.get(key, [''] * 0)[k] if key in ph_texts else '') if key in ph_texts else None
-        if key == 'website' or printed is None or printed != expect:
-            if printed != expect and not (key == 'website' and printed is None):
-                pass
-        need = (printed is not None and printed != expect)
-        if key == 'website' and printed is None:
-            need = False
-        if need:
+        printed = pdfops.stamped_number(ph_texts[key][k]) if key in ph_texts and k < len(ph_texts[key]) else None
+        old_bb = pdfops.find_stamp_bbox(D(f), pi) if printed is not None else None
+        if printed is not None and printed != expect and old_bb is not None:
             pw, ph_ = float(pg.mediabox.width), float(pg.mediabox.height)
-            box = (pw - 175, 14, pw - 22, 50)
             if expect not in stamp_cache:
-                stamp_cache[expect] = pdfops.render_stamp(pdf_base, i, box)
-            ov = pdfops.make_overlay(pw, ph_, box, stamp_cache[expect])
-            wp = w.add_page(pg)          # pypdf 7: ต้องใส่หน้าเข้า writer ก่อนจึงจะ merge ได้
-            wp.merge_page(ov)
-            restamped.append((key, printed, expect))
-            continue
+                bb_base = pdfops.find_stamp_bbox(D(pdf_base), i)
+                if bb_base is None:
+                    stamp_cache[expect] = None
+                else:
+                    stamp_cache[expect] = pdfops.render_stamp(D(pdf_base), i, bb_base)
+            st = stamp_cache[expect]
+            if st is not None:
+                ov = pdfops.make_overlay(pw, ph_, old_bb, st[0], st[1])
+                wp = w.add_page(pg)          # pypdf 7: ต้องใส่หน้าเข้า writer ก่อนจึงจะ merge ได้
+                wp.merge_page(ov)
+                restamped.append((key, printed, expect))
+                continue
         w.add_page(pg)
     w.add_metadata({'/Title': os.path.splitext(os.path.basename(final_pdf))[0]})
     with open(final_pdf, 'wb') as fh:
