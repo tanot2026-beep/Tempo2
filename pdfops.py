@@ -288,6 +288,90 @@ def locate_codes(page_texts, codes):
     return found, dups
 
 
+A4_PT = (595.276, 841.89)
+
+_KEEP_FONTS = ('symbol', 'wingding', 'webding', 'segoe ui symbol', 'segoe ui emoji', 'marlett', 'mt extra', 'cambria math')
+
+
+def _emf_patch_fonts(data, font):
+    """แก้ชื่อฟอนต์ในรูป EMF (ตารางจาก Excel ที่วางมาเป็นรูปเวกเตอร์) ให้เป็นฟอนต์เดียวกับรายงาน"""
+    import struct
+    b = bytearray(data)
+    if bytes(b[40:44]) != b' EMF':
+        return data, 0
+    new = font.encode('utf-16le')[:62]
+    new = new + b'\x00' * (64 - len(new))
+    i, n = 0, 0
+    while i + 8 <= len(b):
+        t, sz = struct.unpack_from('<II', b, i)
+        if sz < 8 or i + sz > len(b):
+            break
+        if t == 82 and sz >= 12 + 28 + 64:                 # EMR_EXTCREATEFONTINDIRECTW
+            off = i + 12 + 28
+            face = bytes(b[off:off + 64]).decode('utf-16le', 'ignore').split('\x00')[0]
+            if face and not any(k in face.lower() for k in _KEEP_FONTS) and face != font:
+                b[off:off + 64] = new
+                n += 1
+        i += sz
+    return bytes(b), n
+
+
+def unify_docx_fonts(src, dst, font):
+    """ทำสำเนา .docx ที่ใช้ฟอนต์เดียวทั้งไฟล์ (ข้อความ + รูป EMF) -> จำนวนจุดที่แก้"""
+    import zipfile
+    cnt = 0
+    name_re = re.compile(r'(w:(?:ascii|hAnsi|cs|eastAsia)=")([^"]*)(")')
+
+    def sub(m):
+        nonlocal cnt
+        v = m.group(2)
+        if v == font or any(k in v.lower() for k in _KEEP_FONTS) or v.startswith('+'):
+            return m.group(0)
+        cnt += 1
+        return m.group(1) + font + m.group(3)
+    with zipfile.ZipFile(src) as zi, zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as zo:
+        for it in zi.infolist():
+            data = zi.read(it.filename)
+            fn = it.filename.lower()
+            if fn.endswith('.emf'):
+                data, k = _emf_patch_fonts(data, font)
+                cnt += k
+            elif fn.startswith('word/') and fn.endswith('.xml') and ('document' in fn or 'styles' in fn or 'header' in fn
+                                                                      or 'footer' in fn or 'numbering' in fn):
+                t = data.decode('utf-8')
+                t2 = name_re.sub(sub, t)
+                if t2 != t:
+                    data = t2.encode('utf-8')
+            zo.writestr(it, data)
+    return cnt
+
+
+
+def fit_a4(wp, tol=2.0):
+    """ย่อ/ขยายหน้า (ที่อยู่ใน PdfWriter แล้ว) ให้พอดี A4 โดยคงสัดส่วนและจัดกึ่งกลาง (แนวตั้ง/แนวนอนตามหน้าเดิม)"""
+    from pypdf import Transformation
+    from pypdf.generic import RectangleObject
+    try:
+        wp.transfer_rotation_to_content()
+    except Exception:
+        pass
+    pw, ph = float(wp.mediabox.width), float(wp.mediabox.height)
+    tw, th = (A4_PT if ph >= pw else (A4_PT[1], A4_PT[0]))
+    if abs(pw - tw) <= tol and abs(ph - th) <= tol:
+        return
+    x0, y0 = float(wp.mediabox.left), float(wp.mediabox.bottom)
+    sc = min(tw / pw, th / ph)
+    tx = (tw - pw * sc) / 2 - x0 * sc
+    ty = (th - ph * sc) / 2 - y0 * sc
+    wp.add_transformation(Transformation().scale(sc).translate(tx, ty))
+    box = RectangleObject([0, 0, tw, th])
+    wp.mediabox = box
+    wp.cropbox = box
+    wp.trimbox = box
+    wp.bleedbox = box
+    wp.artbox = box
+
+
 def find_stamp_bbox(doc, page_idx):
     """หาตำแหน่งข้อความ "หน้าที่ N" บนหน้า (pdfium document) -> (x0, top, x1, bottom) หน่วย pt วัดจากมุมบนซ้าย
     หรือ None ถ้าไม่พบ (ใช้ตำแหน่งจริงของแต่ละหน้า เพราะขนาดกระดาษของไฟล์รูปแต่ละระบบไม่เท่ากัน)"""

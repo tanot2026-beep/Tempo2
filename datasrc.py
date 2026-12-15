@@ -171,6 +171,13 @@ def load_system_tables(folder, systems, month, be_year, warn):
             sheet_use = sheet
         g = load(sheet_use)
         info = parse_pm_sheet(g)
+        nos = [r['no'] for r in info['rows']]
+        if nos != list(range(1, len(nos) + 1)):
+            bad = [(r['no'], r.get('code')) for i, r in enumerate(info['rows']) if r['no'] != i + 1]
+            warn('%s: ลำดับใน Excel ไม่ต่อเนื่อง/สลับที่ (เช่น ลำดับ %s ที่ %s) -> เรียงลำดับใหม่ 1-%d ตามแถวในไฟล์'
+                 % (os.path.basename(path), bad[0][0], bad[0][1], len(nos)))
+            for i, r in enumerate(info['rows']):
+                r['no'] = i + 1
         info.update(grid=g, path=path, key=s['key'])
         out[s['key']] = info
     return out

@@ -361,13 +361,58 @@ class Builder:
                      page_break_before=(page_break and first), anchor=(anchor if first else None))
             first = False
 
+    def _anchored_picture(self, p, path, w_cm, h_cm):
+        """วางรูปเต็มหน้ากระดาษ (ลอยอยู่หน้าข้อความ ตำแหน่ง 0,0 ของหน้า) ไม่ดันเนื้อหา จึงไม่เกิดหน้าเกิน"""
+        run = p.add_run()
+        inline = run.add_picture(path, width=Cm(w_cm), height=Cm(h_cm))._inline
+        WP = 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing'
+        anchor = OxmlElement('wp:anchor')
+        for k, v in (('distT', '0'), ('distB', '0'), ('distL', '0'), ('distR', '0'), ('simplePos', '0'),
+                     ('relativeHeight', '251658240'), ('behindDoc', '0'), ('locked', '0'),
+                     ('layoutInCell', '1'), ('allowOverlap', '1')):
+            anchor.set(k, v)
+        sp = OxmlElement('wp:simplePos'); sp.set('x', '0'); sp.set('y', '0'); anchor.append(sp)
+        for tag, rel in (('wp:positionH', 'page'), ('wp:positionV', 'page')):
+            pos = OxmlElement(tag); pos.set('relativeFrom', rel)
+            off = OxmlElement('wp:posOffset'); off.text = '0'; pos.append(off); anchor.append(pos)
+        anchor.append(inline.find('{%s}extent' % WP))
+        ee = OxmlElement('wp:effectExtent')
+        for k in ('l', 't', 'r', 'b'):
+            ee.set(k, '0')
+        anchor.append(ee)
+        anchor.append(OxmlElement('wp:wrapNone'))
+        for tag in ('docPr', 'cNvGraphicFramePr'):
+            e = inline.find('{%s}%s' % (WP, tag))
+            if e is not None:
+                anchor.append(e)
+        for e in list(inline):
+            if e.tag.endswith('}graphic'):
+                anchor.append(e)
+        drawing = inline.getparent()
+        drawing.replace(inline, anchor)
+
     def placeholder(self, key, n, desc):
+        emb = self.c.get('embed') or {}
+        restore = False
         for i in range(1, n + 1):
+            info = emb.get((key, i - 1))
+            if info:
+                if info['landscape'] != self.cur_landscape:
+                    self.new_section(info['landscape'])
+                    restore = restore or info['landscape']
+                p = para(self.doc, '', 1, page_break_before=True, before=0)
+                w, h = (29.7, 21.0) if info['landscape'] else (21.0, 29.7)
+                self._anchored_picture(p, info['path'], w, h)
+                continue
+            if self.cur_landscape:
+                self.new_section(False)
             p = para(self.doc, '', 10, page_break_before=True, align='center', before=0)
             fmt_run(p.add_run(PH_TAG % (key, i, n)), 8, False, 'BFBFBF')
             q = para(self.doc, '', 10, align='center')
             fmt_run(q.add_run('(หน้าสำรองสำหรับรูปภาพ: %s หน้าที่ %d จาก %d - จะถูกแทนด้วยไฟล์ PDF ตอนสร้าง PDF ฉบับสมบูรณ์)'
                               % (desc, i, n)), 8, False, 'BFBFBF')
+        if self.cur_landscape:
+            self.new_section(False)
 
     # ---- TOC
     def toc(self, entries):

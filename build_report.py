@@ -133,6 +133,42 @@ def make_charts(ctx, workdir):
     ctx['cm_charts'] = cmc
 
 
+def render_embed(final_pdf, lay, workdir, cancel=None, dpi=120, quality=72):
+    """เรนเดอร์หน้ารูปถ่ายจาก PDF สุดท้าย (ประทับเลขหน้าแล้ว, A4) เป็น JPEG -> {(key, k): dict(path, landscape)}"""
+    import pypdfium2 as pdfium
+    os.makedirs(workdir, exist_ok=True)
+    doc = pdfium.PdfDocument(final_pdf)
+    out = {}
+    for key, idxs in lay['ph'].items():
+        for k, i in enumerate(idxs):
+            if cancel and cancel():
+                raise Cancelled()
+            pg = doc[i]
+            w, h = pg.get_size()
+            im = pg.render(scale=dpi / 72.0).to_pil().convert('RGB')
+            path = os.path.join(workdir, '%s_%03d.jpg' % (key, k))
+            im.save(path, 'JPEG', quality=quality, optimize=True)
+            out[(key, k)] = dict(path=path, landscape=w > h)
+    return out
+
+
+def export_charts(ctx, out):
+    """คัดลอกรูปกราฟทั้งหมดไว้ในโฟลเดอร์ "กราฟ" (PNG ความละเอียดสูง) เผื่อนำไปแทรกในรายงานเอง"""
+    d = os.path.join(out, 'กราฟ')
+    os.makedirs(d, exist_ok=True)
+    n = 1
+    items = [('กราฟที่ 1 สรุปงานบำรุงรักษาเชิงป้องกัน', ctx.get('chart_pm'))]
+    cmc = ctx.get('cm_charts') or {}
+    if cmc.get('_total'):
+        items.append(('กราฟที่ 2 สรุปงานเชิงแก้ไขปรับปรุง', cmc['_total']))
+    for i, (key, *_r) in enumerate(CM_SYSTEMS):
+        if cmc.get(key):
+            items.append(('กราฟที่ %d CM %s' % (3 + i, key), cmc[key]))
+    for name, src in items:
+        if src and os.path.exists(src):
+            shutil.copyfile(src, os.path.join(d, name + '.png'))
+
+
 def toc_entries(ctx, A, pages):
     pg = lambda k: pages.get(k)
     E = [(CONFIG['toc_main_title'], 1, 'h'),
@@ -345,7 +381,7 @@ def font_installed(name):
 
 
 def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_only=False, font=None,
-        want_docx=True, want_pdf=True, progress=None, log=print, cancel=None):
+        want_docx=True, want_pdf=True, word_photos=None, progress=None, log=print, cancel=None):
     """สร้างรายงาน คืน dict(docx, pdf, qa, out, issues) ; progress(pct, total_pages=None) ; cancel() -> bool"""
     def P(pct, **kw):
         if cancel and cancel():
@@ -406,6 +442,14 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
         if w.lower().endswith(('.xlsx', '.xlsm', '.xls')):
             web_pdf = pdfops.xlsx_to_pdf(w, os.path.join(work, 'web'), args.converter)
         elif w.lower().endswith('.docx'):
+            try:
+                wf = os.path.join(work, 'fu_web')
+                os.makedirs(wf, exist_ok=True)
+                w2 = os.path.join(wf, os.path.basename(w))
+                pdfops.unify_docx_fonts(w, w2, CONFIG['font'])
+                w = w2
+            except Exception:
+                pass
             web_pdf = pdfops.docx_to_pdf(w, os.path.join(work, 'web'), args.converter)
         else:
             web_pdf = w
@@ -415,6 +459,15 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
         for f in photos[k]:
             if f.lower().endswith('.docx'):
                 print('   แปลง %s เป็น PDF' % os.path.basename(f))
+                fu = os.path.join(work, 'fu_' + k)
+                os.makedirs(fu, exist_ok=True)
+                f2 = os.path.join(fu, os.path.basename(f))
+                try:
+                    nfix = pdfops.unify_docx_fonts(f, f2, CONFIG['font'])
+                    print('   %s: ปรับฟอนต์เป็น "%s" %d จุด' % (os.path.basename(f), CONFIG['font'], nfix))
+                    f = f2
+                except Exception as e:
+                    print('   ปรับฟอนต์ไม่สำเร็จ (%s) ใช้ไฟล์เดิม' % e)
                 conv.append(pdfops.docx_to_pdf(f, os.path.join(work, 'photo_' + k), args.converter))
             elif f.lower().endswith(('.xlsx', '.xlsm', '.xls')):
                 print('   แปลง %s เป็น PDF' % os.path.basename(f))
@@ -443,8 +496,8 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
         if s['key'] in tabs and not photo_n.get(s['key']):
             warn('ไม่พบ PDF รูปภาพของระบบ %s -> ไม่มีหน้ารูปภาพ และคอลัมน์ "หน้า" ว่าง' % s['key'])
 
-    paper = pdfops.page_size_cm(next((f for k in PHOTO_KEYS for f in photos[k]), None)) if any(photos[k] for k in PHOTO_KEYS) else (21.0, 29.7)
-    print('   ขนาดกระดาษ (ตามไฟล์รูปภาพ): %.2f x %.2f ซม.' % paper)
+    paper = (21.0, 29.7)
+    print('   ขนาดกระดาษ: A4 ทั้งฉบับ')
 
     # ข้อความของ PDF รูปภาพ -> หาหน้าของแต่ละสถานี
     P(14)
@@ -585,8 +638,25 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
     print('[6/6] ประกอบ PDF ฉบับสมบูรณ์')
     final_pdf = os.path.join(out, stem + '.pdf')
     restamped = assemble(pdf_base, final_pdf, lay, photo_pages, ph_texts)
+    # ---------- Word ฉบับสมบูรณ์: ใส่หน้ารูปถ่ายเป็นรูปภาพเต็มหน้าแทนหน้าว่าง
+    if word_photos is None:
+        word_photos = CONFIG.get('word_photos', True)
+    if want_docx and word_photos and photo_n and any(photo_n.get(k) for k in list(PHOTO_KEYS) + ['website']):
+        P(90, total_pages=lay['total'])
+        print('   ใส่รูปถ่ายลงในไฟล์ Word (อาจใช้เวลาสักครู่)')
+        try:
+            ctx['embed'] = render_embed(final_pdf, lay, os.path.join(work, 'embed'), cancel)
+            build_docx(ctx, docx_path)
+            print('   ไฟล์ Word %.0f MB' % (os.path.getsize(docx_path) / 1048576.0))
+        except Cancelled:
+            raise
+        except Exception as e:
+            ctx['embed'] = None
+            warn('ใส่รูปลงใน Word ไม่สำเร็จ (%s) -> Word จะมีหน้าว่างแทนรูปถ่าย' % e)
+            build_docx(ctx, docx_path)
     # ---------- รายงานตรวจสอบ
     write_qa(os.path.join(out, 'รายงานตรวจสอบ.txt'), ctx, tabs, lay, pages, qa_missing, qa_date, restamped, warns, photo_n)
+    export_charts(ctx, out)
     shutil.rmtree(work, ignore_errors=True)
     P(99)
     if not want_docx:
@@ -640,22 +710,20 @@ def assemble(pdf_base, final_pdf, lay, photo_pages, ph_texts):
         expect = i - tp + 1
         printed = pdfops.stamped_number(ph_texts[key][k]) if key in ph_texts and k < len(ph_texts[key]) else None
         old_bb = pdfops.find_stamp_bbox(D(f), pi) if printed is not None else None
+        ov = None
         if printed is not None and printed != expect and old_bb is not None:
             pw, ph_ = float(pg.mediabox.width), float(pg.mediabox.height)
             if expect not in stamp_cache:
                 bb_base = pdfops.find_stamp_bbox(D(pdf_base), i)
-                if bb_base is None:
-                    stamp_cache[expect] = None
-                else:
-                    stamp_cache[expect] = pdfops.render_stamp(D(pdf_base), i, bb_base)
+                stamp_cache[expect] = None if bb_base is None else pdfops.render_stamp(D(pdf_base), i, bb_base)
             st = stamp_cache[expect]
             if st is not None:
                 ov = pdfops.make_overlay(pw, ph_, old_bb, st[0], st[1])
-                wp = w.add_page(pg)          # pypdf 7: ต้องใส่หน้าเข้า writer ก่อนจึงจะ merge ได้
-                wp.merge_page(ov)
                 restamped.append((key, printed, expect))
-                continue
-        w.add_page(pg)
+        wp = w.add_page(pg)              # pypdf 7: ต้องใส่หน้าเข้า writer ก่อนจึงจะ merge ได้
+        if ov is not None:
+            wp.merge_page(ov)
+        pdfops.fit_a4(wp)                # ทุกหน้าของรายงานเป็น A4
     w.add_metadata({'/Title': os.path.splitext(os.path.basename(final_pdf))[0]})
     with open(final_pdf, 'wb') as fh:
         w.write(fh)
