@@ -396,6 +396,11 @@ class Builder:
         restore = False
         for i in range(1, n + 1):
             info = emb.get((key, i - 1))
+            if info and info.get('native'):
+                if self.cur_landscape:
+                    self.new_section(False)
+                self._native_page(info['native'])
+                continue
             if info:
                 if info['landscape'] != self.cur_landscape:
                     self.new_section(info['landscape'])
@@ -413,6 +418,33 @@ class Builder:
                               % (desc, i, n)), 8, False, 'BFBFBF')
         if self.cur_landscape:
             self.new_section(False)
+
+    def _native_page(self, nat):
+        """หน้ารูปถ่ายสถานีแบบแก้ไขได้: หัวข้อเป็นข้อความ รูปแต่ละรูปอยู่ในตาราง (หัวกระดาษ/เลขหน้าเป็นของ Word)"""
+        d = self.doc
+        first = True
+        for g in nat['groups']:
+            for j, t in enumerate(g['lines']):
+                para(d, t, 16, False, 'center', before=(14 if (j == 0 and not first) else 0), after=2,
+                     keep_next=True, page_break_before=first)
+                first = False
+            if first:
+                para(d, '', 4, page_break_before=True)
+                first = False
+            rows = g['rows']
+            ncols = max(len(r) for r in rows)
+            tbl = d.add_table(len(rows), ncols)
+            tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+            wmax = max(c['w_cm'] for r in rows for c in r)
+            for ri, row in enumerate(rows):
+                for ci, c in enumerate(row):
+                    cell = row_cells(tbl.rows[ri])[ci]
+                    pp = cell.paragraphs[0]
+                    pp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    pp.paragraph_format.space_before = Pt(3)
+                    pp.paragraph_format.space_after = Pt(3)
+                    pp.add_run().add_picture(c['path'], width=Cm(c['w_cm']))
+            fixed_layout(tbl, [wmax + 1.7] * ncols)
 
     # ---- TOC
     def toc(self, entries):

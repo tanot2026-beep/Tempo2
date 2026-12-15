@@ -133,16 +133,30 @@ def make_charts(ctx, workdir):
     ctx['cm_charts'] = cmc
 
 
-def render_embed(final_pdf, lay, workdir, cancel=None, dpi=120, quality=72):
-    """เรนเดอร์หน้ารูปถ่ายจาก PDF สุดท้าย (ประทับเลขหน้าแล้ว, A4) เป็น JPEG -> {(key, k): dict(path, landscape)}"""
+def render_embed(final_pdf, lay, workdir, cancel=None, dpi=120, quality=72, photo_pages=None, names=None):
+    """หน้ารูปถ่ายสำหรับใส่ใน Word -> {(key, k): dict(native=..)|dict(path, landscape)}
+    หน้าสถานีแยกเป็น หัวข้อ(ข้อความ)+รูป(แยกรูป) ถ้าทำได้ ที่เหลือเรนเดอร์เป็นภาพเต็มหน้า"""
     import pypdfium2 as pdfium
     os.makedirs(workdir, exist_ok=True)
     doc = pdfium.PdfDocument(final_pdf)
+    srcs = {}
     out = {}
     for key, idxs in lay['ph'].items():
         for k, i in enumerate(idxs):
             if cancel and cancel():
                 raise Cancelled()
+            if photo_pages and key in photo_pages and k < len(photo_pages[key]):
+                f, pi = photo_pages[key][k]
+                try:
+                    if f not in srcs:
+                        srcs[f] = pdfium.PdfDocument(f)
+                    nat = pdfops.extract_native(srcs[f], pi, os.path.join(workdir, 'n_' + key), '%s_%03d' % (key, k),
+                                                names=names)
+                except Exception:
+                    nat = None
+                if nat:
+                    out[(key, k)] = dict(native=nat, landscape=False)
+                    continue
             pg = doc[i]
             w, h = pg.get_size()
             im = pg.render(scale=dpi / 72.0).to_pil().convert('RGB')
@@ -645,7 +659,14 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
         P(90, total_pages=lay['total'])
         print('   ใส่รูปถ่ายลงในไฟล์ Word (อาจใช้เวลาสักครู่)')
         try:
-            ctx['embed'] = render_embed(final_pdf, lay, os.path.join(work, 'embed'), cancel)
+            nm = {}
+            for tt in ctx['tabs'].values():
+                for r in (tt['rows'] if tt else []):
+                    nm[r['code']] = r['name']
+            for r in ctx.get('network') or []:
+                nm[r['code']] = r['name']
+            ctx['embed'] = render_embed(final_pdf, lay, os.path.join(work, 'embed'), cancel,
+                                        photo_pages=photo_pages, names=nm)
             build_docx(ctx, docx_path)
             print('   ไฟล์ Word %.0f MB' % (os.path.getsize(docx_path) / 1048576.0))
         except Cancelled:

@@ -435,3 +435,137 @@ def make_overlay(page_w, page_h, old_bbox, img, img_size, pad=3.0):
     c.save()
     buf.seek(0)
     return pypdf.PdfReader(buf).pages[0]
+
+
+# ---------------------------------------------------------------------------
+# แยกหน้ารูปถ่ายสถานี (หัวข้อ + รูป) ออกมาเป็นข้อความและรูปแยก เพื่อสร้างหน้าที่แก้ไขได้ใน Word
+# ---------------------------------------------------------------------------
+_PUA = {0xF701: 'ิ', 0xF702: 'ี', 0xF703: 'ึ', 0xF704: 'ื',
+        0xF705: '่', 0xF706: '้', 0xF707: '๊', 0xF708: '๋', 0xF709: '์',
+        0xF70A: '่', 0xF70B: '้', 0xF70C: '๊', 0xF70D: '๋', 0xF70E: '์',
+        0xF710: 'ั', 0xF711: 'ํ', 0xF712: '็',
+        0xF713: '่', 0xF714: '้', 0xF715: '๊', 0xF716: '๋', 0xF717: '์',
+        0xF718: 'ุ', 0xF719: 'ู', 0xF71A: 'ฺ'}
+
+
+_STD = 'ตรวจเช็คระบบ ทำความสะอาด ระบบทำงานได้ตามปกติ'
+
+
+def _strip_marks(t):
+    return ''.join(ch for ch in t if not (ch in '\u0e31\u0e47\u0e48\u0e49\u0e4a\u0e4b\u0e4c\u0e4d' or '\u0e34' <= ch <= '\u0e3a')
+                   and not ch.isspace()).replace('\u0e33', '\u0e32')
+
+
+def _clean_caption(lines, names):
+    import re, difflib
+    out = []
+    for i, t in enumerate(lines):
+        m = re.match(r'^(\S+)\s+(.*?)\s*\((\d+/\d+/\d+)\s*\)\s*$', t)
+        if m and m.group(1) in names:
+            nm = names[m.group(1)]
+            if difflib.SequenceMatcher(None, ''.join(m.group(2).split()), ''.join(nm.split())).ratio() < 0.97:
+                t = '%s %s (%s)' % (m.group(1), nm, m.group(3))
+        elif not m and difflib.SequenceMatcher(None, _strip_marks(t), _strip_marks(_STD)).ratio() > 0.8:
+            t = _STD
+        if t not in out:
+            out.append(t)
+    return out
+
+
+def fix_thai(s):
+    """แก้ข้อความไทยที่ดึงจาก PDF (ฟอนต์เก่า): อักขระ PUA, นิคหิต+า -> สระอำ"""
+    import re
+    s = ''.join(_PUA.get(ord(ch), '' if 0xE000 <= ord(ch) <= 0xF8FF else ch) for ch in s)
+    s = re.sub('ํ([่-๋]?)า', lambda m: m.group(1) + 'ำ', s)
+    return re.sub(r'\s+', ' ', s).strip()
+
+
+def extract_native(doc, idx, outdir, tag, max_px=640, names=None):
+    """doc = pypdfium2.PdfDocument ของไฟล์รูปต้นฉบับ -> dict(groups=[dict(lines, images)]) หรือ None ถ้าหน้าไม่ใช่รูปแบบหน้าสถานี"""
+    import pypdfium2.raw as raw
+    from PIL import ImageOps
+    page = doc[idx]
+    W, H = page.get_size()
+    imgs = []
+    for o in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE]):
+        l, b, r, t = o.get_bounds()
+        if t > H * 0.86:          # โลโก้หัวกระดาษ
+            continue
+        imgs.append((l, b, r, t, o))
+    if not 2 <= len(imgs) <= 12:
+        return None
+    if any((r - l) > W * 0.42 or (t - b) > H * 0.3 for l, b, r, t, _o in imgs):
+        return None
+    # รวมเป็นกลุ่ม (1 กลุ่ม = 1 สถานี) ตามช่องว่างแนวตั้ง
+    imgs.sort(key=lambda x: -x[3])
+    groups, cur = [], [imgs[0]]
+    for im in imgs[1:]:
+        if min(c[1] for c in cur) - im[3] > 35:
+            groups.append(cur)
+            cur = []
+        cur.append(im)
+    groups.append(cur)
+    # บรรทัดข้อความ (เฉพาะส่วนเนื้อหา ใต้หัวกระดาษ)
+    tp = page.get_textpage()
+    segs = []
+    for i in range(tp.count_rects()):
+        l, b, r, t = tp.get_rect(i)
+        if b > H * 0.88:
+            continue
+        segs.append((l, b, r, t, ''))
+    lines = []
+    for sg in sorted(segs, key=lambda x: -(x[1] + x[3]) / 2):
+        yc = (sg[1] + sg[3]) / 2
+        if lines and abs(lines[-1]['y'] - yc) < 5:
+            lines[-1]['segs'].append(sg)
+        else:
+            lines.append(dict(y=yc, segs=[sg]))
+    for ln in lines:
+        l = min(x[0] for x in ln['segs']) - 0.5
+        r = max(x[2] for x in ln['segs']) + 0.5
+        b = min(x[1] for x in ln['segs'])
+        t = max(x[3] for x in ln['segs'])
+        ln['text'] = fix_thai(tp.get_text_bounded(l, b, r, t) or '')
+    lines = [ln for ln in lines if ln['text']]
+    import re
+    if not any(re.match(r'^[A-Za-z]{1,5}\.[A-Za-z0-9]+(\.\d+)?\b', ln['text']) for ln in lines):
+        return None
+    lines = [ln for ln in lines if len(_strip_marks(ln['text'])) >= 3]
+    tops = [max(c[3] for c in g) for g in groups]
+    res = [dict(lines=[], images=[]) for _ in groups]
+    for ln in lines:
+        gi = len(groups) - 1
+        for k, tp_ in enumerate(tops):      # กลุ่มแรก (จากบน) ที่อยู่ใต้บรรทัดนี้
+            if ln['y'] > tp_ - 2:
+                gi = k
+                break
+        res[gi]['lines'].append(ln['text'])
+    for g in res:
+        g['lines'] = _clean_caption(g['lines'], names or {})
+    k_a4 = 595.3 / W if W <= H else 841.9 / W
+    os.makedirs(outdir, exist_ok=True)
+    n = 0
+    for gi, g in enumerate(groups):
+        rows = []
+        for im in sorted(g, key=lambda x: (-round(x[3] / 8), x[0])):
+            if not rows or abs(rows[-1][0][3] - im[3]) > 8:
+                rows.append([im])
+            else:
+                rows[-1].append(im)
+        for row in rows:
+            row.sort(key=lambda x: x[0])
+        res[gi]['rows'] = []
+        for row in rows:
+            cells = []
+            for l, b, r, t, o in row:
+                bm = o.get_bitmap().to_pil().convert('RGB')
+                if max(bm.size) > max_px:
+                    f = max_px / float(max(bm.size))
+                    bm = bm.resize((max(1, int(bm.width * f)), max(1, int(bm.height * f))))
+                bm = ImageOps.expand(bm, border=2, fill=(0, 0, 0))
+                n += 1
+                p = os.path.join(outdir, '%s_%d.jpg' % (tag, n))
+                bm.save(p, "JPEG", quality=80, optimize=True)
+                cells.append(dict(path=p, w_cm=(r - l) * k_a4 / 72 * 2.54, h_cm=(t - b) * k_a4 / 72 * 2.54, x=l))
+            res[gi]['rows'].append(cells)
+    return dict(groups=res, width_pt=W)
