@@ -7,7 +7,7 @@
 และไฟล์ PDF รูปภาพที่ทำเองไว้ (โฟลเดอร์ รูปภาพ) แล้วออกเป็น Word + PDF ฉบับสมบูรณ์ พร้อมสารบัญและเลขหน้าอัตโนมัติ
 """
 import json
-import argparse, os, re, sys, glob, shutil, time, datetime as dt
+import argparse, os, re, sys, glob, shutil, subprocess, time, datetime as dt
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pypdf
@@ -323,6 +323,27 @@ def network_from_text(T, month, be, warn):
     return rows
 
 
+def font_installed(name):
+    """ตรวจว่าฟอนต์ (เช่น TH Sarabun New) ติดตั้งในเครื่องหรือไม่ -> True / False / None (ตรวจไม่ได้)"""
+    key = ''.join(ch for ch in name.lower() if ch.isalnum())
+    try:
+        if sys.platform == 'win32':
+            dirs = [os.path.join(os.environ.get('WINDIR', r'C:\Windows'), 'Fonts'),
+                    os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Microsoft', 'Windows', 'Fonts')]
+            names = []
+            for d in dirs:
+                if os.path.isdir(d):
+                    names += os.listdir(d)
+            flat = [''.join(ch for ch in n.lower() if ch.isalnum()) for n in names]
+            alt = key.replace('new', '') if key.endswith('new') else key
+            return any(key in n or alt in n for n in flat)
+        out = subprocess.run(['fc-list'], capture_output=True, text=True, timeout=20).stdout.lower()
+        return key in ''.join(ch for ch in out if ch.isalnum())
+    except Exception:
+        return None
+
+
+
 def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_only=False, font=None,
         want_docx=True, want_pdf=True, progress=None, log=print, cancel=None):
     """สร้างรายงาน คืน dict(docx, pdf, qa, out, issues) ; progress(pct, total_pages=None) ; cancel() -> bool"""
@@ -487,6 +508,9 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
                station_pages={}, toc=[], period_text='')
     last_day = __import__('calendar').monthrange(be - 543, month)[1]
     ctx['period_text'] = '1 %s %d – %d %s %d' % (month_name, be, last_day, month_name, be)
+    if font_installed(CONFIG['font']) is False:
+        warn('ไม่พบฟอนต์ "%s" ในเครื่อง -> ตัวอักษรในไฟล์ Word/PDF จะเพี้ยน และตารางที่วางมาเป็นรูป (หน้ารายงานตรวจเครื่องแม่ข่าย) '
+             'อาจมีตัวอักษรซ้อนกัน ติดตั้งฟอนต์แล้วสร้างรายงานใหม่' % CONFIG['font'])
     _cf = charts.setup_font(CONFIG['font_files'], CONFIG['font'])
     print('   ฟอนต์กราฟ: %s' % (_cf or 'ไม่พบฟอนต์ไทย!'))
     if not _cf:
