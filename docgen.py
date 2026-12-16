@@ -421,28 +421,44 @@ class Builder:
             self.new_section(False)
 
     def _native_page(self, nat):
-        """หน้ารูปถ่ายแบบแก้ไขได้: ข้อความเป็นข้อความ รูปแต่ละรูปอยู่ในตาราง (หัวกระดาษ/เลขหน้าเป็นของ Word)"""
+        """หน้ารูปถ่ายแบบแก้ไขได้: ข้อความเป็นข้อความ รูปแต่ละรูปอยู่ในตาราง กรอบรูปขนาดเท่ากันทั้งหน้า
+        จัดตารางรูปตามจำนวนรูป (<=4: 2 คอลัมน์, 5-6: 3, 7+: 4) และย่อให้พอดีหนึ่งหน้าเสมอ"""
         import math
         d = self.doc
         blocks = nat['blocks']
-        usable_h = 29.7 - MARGIN_PORTRAIT['top'] - MARGIN_PORTRAIT['bottom'] - 1.2
-        usable_w = 21.0 - MARGIN_PORTRAIT['left'] - MARGIN_PORTRAIT['right']
-        text_h = img_h = 0.0
+        usable_w = 21.0 - MARGIN_PORTRAIT['left'] - MARGIN_PORTRAIT['right'] - 0.3
+        usable_h = 19.8                      # ความสูงเนื้อหาที่ปลอดภัย (หัวกระดาษสูงเกือบ 4.5 ซม.)
+        # จัดแถวรูปใหม่ตามจำนวนรูปในแต่ละบล็อก
+        grids = []
+        for blk in blocks:
+            if blk['t'] != 'img':
+                grids.append(None)
+                continue
+            cells = [c for row in blk['rows'] for c in row]
+            n = len(cells)
+            cols = 2 if n <= 4 else (3 if n <= 6 else 4)
+            if n <= 1:
+                cols = 1
+            if len(blk['rows']) > 1 and max(len(r) for r in blk['rows']) <= cols and n <= 4:
+                grids.append(blk['rows'])           # ต้นฉบับจัดแบบนี้อยู่แล้ว
+            else:
+                grids.append([cells[i:i + cols] for i in range(0, n, cols)])
+        allc = [c for g in grids if g for row in g for c in row]
+        bw = max(c['w_cm'] for c in allc) if allc else 1.0
+        bh = max(c['h_cm'] for c in allc) if allc else 1.0
+        maxcols = max([len(row) for g in grids if g for row in g] or [1])
+        fw = min(1.0, (usable_w / maxcols - 0.5) / bw)
+        text_h = 0.0
         for blk in blocks:
             if blk['t'] == 'text':
                 for pr in blk['paras']:
                     nl = max(1, math.ceil(len(pr['text']) * pr['size'] * 0.45 / 72 * 2.54 / usable_w))
                     text_h += nl * pr['size'] * 1.6 / 72 * 2.54 + 0.2
-            else:
-                for row in blk['rows']:
-                    img_h += max(c['h_cm'] for c in row) + 0.5
-        allc = [c for blk in blocks if blk['t'] == 'img' for row in blk['rows'] for c in row]
-        bw = max(c['w_cm'] for c in allc) if allc else 1.0
-        bh = max(c['h_cm'] for c in allc) if allc else 1.0
-        img_h = sum(max(c['h_cm'] for c in row) + 0.5 for blk in blocks if blk['t'] == 'img' for row in blk['rows'])
-        f = 1.0
-        if text_h + img_h > usable_h and img_h > 0:
-            f = max(0.5, (usable_h - text_h) / img_h)
+        nrows = sum(len(g) for g in grids if g)
+        img_h = nrows * (bh * fw + 0.55)
+        f = fw
+        if text_h + img_h > usable_h and nrows:
+            f = fw * max(0.4, (usable_h - text_h - nrows * 0.55) / (nrows * bh * fw))
         first = True
         for bi, blk in enumerate(blocks):
             if blk['t'] == 'text':
@@ -455,33 +471,26 @@ class Builder:
             if first:
                 para(d, '', 4, page_break_before=True)
                 first = False
-            i = 0
-            rows = blk['rows']
-            while i < len(rows):
-                j = i
-                while j < len(rows) and len(rows[j]) == len(rows[i]):
-                    j += 1
-                grp = rows[i:j]
-                ncols = len(grp[0])
-                tbl = d.add_table(len(grp), ncols)
-                tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
-                colw = [bw * f + 1.5] * ncols
-                for ri, row in enumerate(grp):
-                    for ci, c in enumerate(row):
-                        cell = row_cells(tbl.rows[ri])[ci]
-                        pp = cell.paragraphs[0]
-                        pp.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                        pp.paragraph_format.space_before = Pt(2)
-                        pp.paragraph_format.space_after = Pt(2)
-                        pp.paragraph_format.line_spacing = 1.0
-                        pp.paragraph_format.keep_with_next = not (bi == len(blocks) - 1 and ri == len(grp) - 1 and j >= len(rows))
-                        sc = min(bw / c['w_cm'], bh / c['h_cm'])      # ทุกรูปในหน้าใช้กรอบขนาดเดียวกัน
-                        cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-                        pp.add_run().add_picture(c['path'], width=Cm(c['w_cm'] * sc * f))
-                    row_props(tbl.rows[ri], min_h=bh * f + 0.1)
-                fixed_layout(tbl, colw)
-                i = j
-        sp = para(d, '', 2)
+            rows = grids[bi]
+            ncols = max(len(r) for r in rows)
+            tbl = d.add_table(len(rows), ncols)
+            tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+            cw = bw * f + 0.5
+            for ri, row in enumerate(rows):
+                for ci, c in enumerate(row):
+                    cell = row_cells(tbl.rows[ri])[ci]
+                    pp = cell.paragraphs[0]
+                    pp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    pp.paragraph_format.space_before = Pt(3)
+                    pp.paragraph_format.space_after = Pt(3)
+                    pp.paragraph_format.line_spacing = 1.0
+                    pp.paragraph_format.keep_with_next = not (bi == len(blocks) - 1 and ri == len(rows) - 1)
+                    sc = min(bw / c['w_cm'], bh / c['h_cm'])
+                    cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+                    pp.add_run().add_picture(c['path'], width=Cm(c['w_cm'] * sc * f), height=Cm(c['h_cm'] * sc * f))
+                row_props(tbl.rows[ri], min_h=bh * f + 0.05)
+            fixed_layout(tbl, [cw] * ncols)
+        para(d, '', 2)
 
     # ---- TOC
     def toc(self, entries):

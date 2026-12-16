@@ -449,6 +449,8 @@ _PUA = {0xF701: 'ิ', 0xF702: 'ี', 0xF703: 'ึ', 0xF704: 'ื',
 
 
 _STD = 'ตรวจเช็คระบบ ทำความสะอาด ระบบทำงานได้ตามปกติ'
+_PHRASES = [_STD, 'ตรวจเช็คระบบไฟ AC-DC ทำความสะอาด ระบบทำงานได้ตามปกติ', 'ตรวจเช็คระบบทำความสะอาด ระบบทำงานได้ตามปกติ',
+            'มีการปรับปรุงสถานี', 'สถานี มีการปรับปรุง', 'ปิดระบบ สถานีมีการปรับปรุง']
 
 
 def _strip_marks(t):
@@ -463,8 +465,14 @@ def _clean_line(t, names):
         nm = names[m.group(1)]
         if difflib.SequenceMatcher(None, ''.join(m.group(2).split()), ''.join(nm.split())).ratio() < 0.97:
             return '%s %s (%s)' % (m.group(1), nm, m.group(3))
-    elif not m and len(t) < 70 and not any(ch.isascii() and ch.isalnum() for ch in t) and difflib.SequenceMatcher(None, _strip_marks(t), _strip_marks(_STD)).ratio() > 0.8:
-        return _STD
+    elif not m and len(t) < 80:
+        best, br = None, 0.0
+        for ph in _PHRASES:
+            rr = difflib.SequenceMatcher(None, _strip_marks(t), _strip_marks(ph)).ratio()
+            if rr > br:
+                best, br = ph, rr
+        if br > 0.86 and best != t:
+            return best
     return t
 
 
@@ -511,6 +519,11 @@ def fix_thai(s):
 _HDR_KEYS = ('รายงานผลการปฏ', 'สรุปรายงาน', 'เดอนพฤศจ', 'บารุงซอมแซม', 'บารงซอมแซม', 'หนาท', 'บารุงซอ', 'ซอมแซม')
 
 
+def _is_junk(t):
+    k = _strip_marks(t)
+    return len(k) < 3 or (len(k) < 6 and not any(ch.isdigit() or (ch.isascii() and ch.isalpha()) for ch in t))
+
+
 def _is_header_line(t):
     k = _strip_marks(t)
     if 'พฤศจ' in k and len(k) < 24 and '/' not in t:
@@ -526,7 +539,7 @@ def _skip(reason):
     return None
 
 
-def extract_native(doc, idx, outdir, tag, max_px=640, names=None):
+def extract_native(doc, idx, outdir, tag, max_px=560, names=None):
     """แยกหน้ารูปถ่ายเป็นบล็อกข้อความ/รูป เรียงจากบนลงล่าง เพื่อสร้างหน้าที่แก้ไขได้ใน Word
     คืน dict(blocks=[dict(t='text', paras=[...]) | dict(t='img', rows=[[cell,...],...])]) หรือ None ถ้าไม่ใช่หน้ารูปแบบนี้"""
     import re, statistics
@@ -594,7 +607,7 @@ def extract_native(doc, idx, outdir, tag, max_px=640, names=None):
         b = min(x[1] for x in ln['segs'])
         t = max(x[3] for x in ln['segs'])
         txt = fix_thai(tp.get_text_bounded(l, b, r, t) or '')
-        if len(_strip_marks(txt)) < 3 or _is_header_line(txt):
+        if _is_junk(txt) or _is_header_line(txt):
             continue
         if any(rw['b'] - 2 <= ln['y'] <= rw['t'] + 2 for rw in rows):
             continue                                   # ข้อความที่ทับบนรูป
@@ -644,18 +657,12 @@ def extract_native(doc, idx, outdir, tag, max_px=640, names=None):
             for rw in blk['items']:
                 cells = []
                 for l, b, r, t, o in sorted(rw['ims'], key=lambda x: x[0]):
-                    try:
-                        bm = o.get_bitmap().to_pil().convert('RGB')
-                    except Exception:
-                        sc = 3.0
-                        bm = page.render(scale=sc, crop=(max(0, l), max(0, b), max(0, W - r), max(0, H - t))).to_pil().convert('RGB')
-                    if max(bm.size) > max_px:
-                        f = max_px / float(max(bm.size))
-                        bm = bm.resize((max(1, int(bm.width * f)), max(1, int(bm.height * f))))
-                    bm = ImageOps.expand(bm, border=2, fill=(0, 0, 0))
+                    # เรนเดอร์ตามขอบเขตที่เห็นจริงในหน้า (รวมการครอป/ยืดภาพของต้นฉบับ) -> ขนาดตรงกับต้นฉบับ ไม่บิดสัดส่วน
+                    sc = min(5.0, max(1.5, max_px / max(1.0, (r - l))))
+                    bm = page.render(scale=sc, crop=(max(0, l), max(0, b), max(0, W - r), max(0, H - t))).to_pil().convert('RGB')
                     n += 1
                     pth = os.path.join(outdir, '%s_%d.jpg' % (tag, n))
-                    bm.save(pth, 'JPEG', quality=80, optimize=True)
+                    bm.save(pth, "JPEG", quality=78, optimize=True)
                     cells.append(dict(path=pth, w_cm=(r - l) * k_a4 / 72 * 2.54, h_cm=(t - b) * k_a4 / 72 * 2.54))
                 rws.append(cells)
             out.append(dict(t='img', rows=rws))
