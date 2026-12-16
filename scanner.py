@@ -42,6 +42,13 @@ def classify(name, path=None):
     ext = ext.lower()
     if ext in EXCEL_EXT:
         s = stem.strip().lower()
+        if path and ext in ('.xlsx', '.xlsm'):
+            try:
+                import datasrc
+                if datasrc.is_servercheck(path):
+                    return ('excel', 'servercheck')
+            except Exception:
+                pass
         if path and photo_key(name) and not name.startswith('รายงาน') and has_images(path):
             return ('photo', photo_key(name))
         if s in SYSTEM_KEYS or s == 'network':
@@ -66,7 +73,7 @@ def walk_files(root):
 
 LABELS = {'water': 'ระดับน้ำ', 'rain': 'ปริมาณน้ำฝน', 'flood': 'น้ำท่วมถนน', 'flow': 'อัตราการไหล',
           'tunnel': 'อุโมงค์', 'pump': 'สูบน้ำ', 'network': 'เครือข่าย', 'cm': 'งานซ่อม CM',
-          'signin': 'ลงชื่อ SCADA', 'website': 'เว็บไซต์'}
+          'signin': 'ลงชื่อ SCADA', 'servercheck': 'ตรวจเครื่องแม่ข่าย/แอร์', 'website': 'เว็บไซต์'}
 
 
 def scan(paths, exclude=()):

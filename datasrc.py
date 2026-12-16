@@ -348,3 +348,94 @@ def load_signin(folder, month, be_year, warn):
         else:
             warn('ลงชื่อปฏิบัติงาน: ตัดแถว "%s" ออก (เกินจำนวนวันของเดือน)' % d['label'])
     return dict(path=path, title=title, days=keep)
+
+
+# ------------------------------------------------- ตรวจสอบเครื่องแม่ข่าย/แอร์ ----
+SERVERCHECK_SHEETS = ('เครื่องปรับอากาศ', 'ห้อง Server')      # ลำดับหน้าในรายงาน: แอร์ก่อน แล้วห้อง Server
+
+
+def is_servercheck(path):
+    """ไฟล์ Excel ที่มีชีต "ห้อง Server" และ "เครื่องปรับอากาศ" """
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as z:
+            wbx = z.read('xl/workbook.xml').decode('utf-8', 'ignore')
+        return all(('name="%s"' % n) in wbx for n in SERVERCHECK_SHEETS)
+    except Exception:
+        return False
+
+
+def find_servercheck(*folders):
+    for folder in folders:
+        if not folder or not os.path.isdir(folder):
+            continue
+        for f in sorted(os.listdir(folder)):
+            if f.startswith('~$') or os.path.splitext(f)[1].lower() not in ('.xlsx', '.xlsm'):
+                continue
+            p = os.path.join(folder, f)
+            if is_servercheck(p):
+                return p
+    return None
+
+
+def load_servercheck(path):
+    """-> [dict(name, widths(ตัวอักษร), header(จำนวนแถวหัวตาราง), rows=[[cell,...]])] ตามลำดับ SERVERCHECK_SHEETS
+    cell = dict(t, b, fill, al, span, skip, vcont, vstart)"""
+    wb = openpyxl.load_workbook(path, data_only=True)
+    out = []
+    for name in SERVERCHECK_SHEETS:
+        ws = wb[name]
+        nrow = ws.max_row
+        ncol = max(c.column for row in ws.iter_rows() for c in row if c.value is not None)
+        hspan, vcont, vstart = {}, set(), set()
+        for m in ws.merged_cells.ranges:
+            if m.max_col > ncol:
+                continue
+            if m.max_col > m.min_col:
+                hspan[(m.min_row, m.min_col)] = m.max_col - m.min_col + 1
+            if m.max_row > m.min_row:
+                vstart.add((m.min_row, m.min_col))
+                for r in range(m.min_row + 1, m.max_row + 1):
+                    vcont.add((r, m.min_col))
+        hdr = 1
+        for r in range(1, nrow + 1):
+            v = ws.cell(r, 1).value
+            if isinstance(v, (int, float)):
+                hdr = r - 1
+                break
+        rows = []
+        for r in range(1, nrow + 1):
+            cells, skip_until = [], 0
+            for c in range(1, ncol + 1):
+                cl = ws.cell(r, c)
+                v = cl.value
+                if isinstance(v, float) and '%' in (cl.number_format or ''):
+                    t = '%d%%' % round(v * 100)
+                elif isinstance(v, (int, float)) and '%' in (cl.number_format or ''):
+                    t = '%d%%' % round(v * 100)
+                elif isinstance(v, float) and v == int(v):
+                    t = str(int(v))
+                elif v is None:
+                    t = ''
+                else:
+                    t = str(v)
+                if t.startswith("'"):
+                    t = t[1:]
+                if (cl.font.name or '').lower() in ('wingdings', 'wingdings 2') and t in ('ü', 'þ', 'a'):
+                    t = '✓'
+                al = cl.alignment.horizontal if cl.alignment.horizontal in ('center', 'left', 'right') else 'left'
+                skip = c <= skip_until
+                span = hspan.get((r, c), 1)
+                if span > 1:
+                    skip_until = c + span - 1
+                cells.append(dict(t=t.rstrip(), b=bool(cl.font.b), fill=(cl.fill.fill_type == 'solid'), al=al,
+                                  span=span, skip=skip, vcont=(r, c) in vcont, vstart=(r, c) in vstart))
+            if any(c['t'] for c in cells):
+                rows.append(cells)
+        widths = []
+        for c in range(1, ncol + 1):
+            w = ws.column_dimensions[openpyxl.utils.get_column_letter(c)].width or 9.0
+            used = any(row[c - 1]['t'] for row in rows[hdr:] if not row[c - 1]['skip'])
+            widths.append(w if used else min(w, 8.0))
+        out.append(dict(name=name, widths=widths, header=hdr, rows=rows))
+    return out

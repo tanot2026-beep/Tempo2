@@ -544,6 +544,14 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
     found = {}
     qa_date = []
     qa_missing = []
+    srv_sheets = None
+    _sp = datasrc.find_servercheck(tdir, inp)
+    if _sp:
+        try:
+            srv_sheets = datasrc.load_servercheck(_sp)
+            print('   ตารางตรวจสอบเครื่องแม่ข่าย/แอร์: ' + os.path.basename(_sp))
+        except Exception as e:
+            warn('อ่านไฟล์ตรวจสอบเครื่องแม่ข่าย/แอร์ไม่สำเร็จ (%s) -> ใช้ตารางเดิมในไฟล์รูปเครือข่าย' % e)
     plans = {}            # key -> หน้ารูปที่จัดใหม่ (รวมสถานีให้อยู่หน้าเดียวกัน)
     nm = {}
     for tt in tabs.values():
@@ -558,9 +566,15 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
         for f in photos[k]:
             T += pdfops.texts_fast(f)
         ph_texts[k] = T
-        if k in PACK_KEYS and CONFIG.get('pack_photos', True):
+        if (k in PACK_KEYS and CONFIG.get('pack_photos', True)) or (k == 'network' and srv_sheets):
             try:
-                pl = photoplan.plan_key(photo_pages[k], nm, os.path.join(work, 'plan_' + k), k, cancel)
+                pl = photoplan.plan_key(photo_pages[k], nm, os.path.join(work, 'plan_' + k), k, cancel,
+                                        pack=(k in PACK_KEYS), sheets=(srv_sheets if k == 'network' else None))
+                if k == 'network' and srv_sheets:
+                    if photoplan.plan_key.replaced:
+                        print('   network  แทนหน้าตารางตรวจสอบเครื่องแม่ข่าย/แอร์เดิม %d หน้า ด้วยตารางจาก Excel' % photoplan.plan_key.replaced)
+                    else:
+                        warn('ไม่พบหน้าตารางตรวจสอบเครื่องแม่ข่าย/แอร์ในไฟล์รูปเครือข่าย -> ไม่ได้ใส่ตารางจาก Excel')
             except InterruptedError:
                 raise Cancelled()
             except Exception as e:
@@ -569,7 +583,7 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
             nat_n = sum(1 for it in pl if it['kind'] == 'native')
             print('   %-8s จัดหน้ารูปใหม่ %d -> %d หน้า (แยกเป็นข้อความได้ %d หน้า)' % (k, len(photo_pages[k]), len(pl), nat_n))
             plans[k] = pl
-            ph_texts[k] = [it['text'] if it['kind'] == 'native' else T[it['src']] for it in pl]
+            ph_texts[k] = [(T[it['orig']] if 'orig' in it else it['text']) if it['kind'] == 'native' else T[it['src']] for it in pl]
             photo_n[k] = len(pl)
     if photo_pages.get('website'):
         ph_texts['website'] = pdfops.texts_fast(photo_pages['website'][0][0])

@@ -539,7 +539,7 @@ def _skip(reason):
     return None
 
 
-def extract_native(doc, idx, outdir, tag, max_px=560, names=None):
+def extract_native(doc, idx, outdir, tag, max_px=900, names=None):
     """แยกหน้ารูปถ่ายเป็นบล็อกข้อความ/รูป เรียงจากบนลงล่าง เพื่อสร้างหน้าที่แก้ไขได้ใน Word
     คืน dict(blocks=[dict(t='text', paras=[...]) | dict(t='img', rows=[[cell,...],...])]) หรือ None ถ้าไม่ใช่หน้ารูปแบบนี้"""
     import re, statistics

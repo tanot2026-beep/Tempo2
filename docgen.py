@@ -426,6 +426,8 @@ class Builder:
         จัดตารางรูปตามจำนวนรูป (<=4: 2 คอลัมน์, 5-6: 3, 7+: 4) และย่อให้พอดีหนึ่งหน้าเสมอ"""
         d = self.doc
         blocks = nat['blocks']
+        if blocks and blocks[0]['t'] == 'sheet':
+            return self._sheet_page(blocks[0])
         lp = photoplan.layout_page(blocks)
         grids, bw, bh, f = lp['grids'], lp['bw'], lp['bh'], lp['f']
         first = True
@@ -459,6 +461,39 @@ class Builder:
                     pp.add_run().add_picture(c['path'], width=Cm(c['w_cm'] * sc * f), height=Cm(c['h_cm'] * sc * f))
                 row_props(tbl.rows[ri], min_h=bh * f + 0.05)
             fixed_layout(tbl, [cw] * ncols)
+        para(d, '', 2)
+
+    def _sheet_page(self, blk):
+        """ตารางจาก Excel (ตรวจสอบเครื่องแม่ข่าย/แอร์) เป็นตาราง Word จริง ความสูงแถวตายตัวตามที่ประมาณไว้"""
+        d = self.doc
+        rows, widths, size = blk['rows'], blk['widths'], blk['size']
+        para(d, '', 2, page_break_before=True)
+        tbl = d.add_table(len(rows), len(widths))
+        tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+        for ri, rw in enumerate(rows):
+            trs = row_cells(tbl.rows[ri])
+            ci = 0
+            while ci < len(widths):
+                c = rw['cells'][ci]
+                cell = trs[ci]
+                if c['span'] > 1:
+                    cell = cell.merge(trs[ci + c['span'] - 1])
+                write_cell(cell, c['t'], size, c['b'], c['al'], 'center')
+                if c['fill']:
+                    shade(cell, 'D9D9D9')
+                tcPr = cell._tc.get_or_add_tcPr()
+                bd = OxmlElement('w:tcBorders')
+                for side in ('top', 'left', 'bottom', 'right'):
+                    if (side == 'top' and c['vcont']) or (side == 'bottom' and c['vstart']):
+                        continue
+                    e = OxmlElement('w:' + side)
+                    e.set(qn('w:val'), 'single'); e.set(qn('w:sz'), '4'); e.set(qn('w:space'), '0'); e.set(qn('w:color'), '000000')
+                    bd.append(e)
+                tcPr.append(bd)
+                ci += max(1, c['span'])
+            row_props(tbl.rows[ri], min_h=rw['h'], exact=True)
+        cell_margins(tbl, top=0, bottom=0, left=50, right=50)
+        fixed_layout(tbl, widths)
         para(d, '', 2)
 
     # ---- TOC
