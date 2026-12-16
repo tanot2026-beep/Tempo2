@@ -456,17 +456,44 @@ def _strip_marks(t):
                    and not ch.isspace()).replace('\u0e33', '\u0e32')
 
 
-def _clean_caption(lines, names):
+def _clean_line(t, names):
     import re, difflib
+    m = re.match(r'^(\S+)\s+(.*?)\s*\((\d+/\d+/\d+)\s*\)\s*$', t)
+    if m and m.group(1) in names:
+        nm = names[m.group(1)]
+        if difflib.SequenceMatcher(None, ''.join(m.group(2).split()), ''.join(nm.split())).ratio() < 0.97:
+            return '%s %s (%s)' % (m.group(1), nm, m.group(3))
+    elif not m and len(t) < 70 and difflib.SequenceMatcher(None, _strip_marks(t), _strip_marks(_STD)).ratio() > 0.8:
+        return _STD
+    return t
+
+
+def _dedupe_paras(paras):
+    """ตัดย่อหน้าที่ซ้ำ/เป็นส่วนหนึ่งของอีกย่อหน้า (ชั้นข้อความซ้อนใน PDF)"""
+    import difflib
+    keys = [_strip_marks(p['text']) for p in paras]
+    keep = []
+    for i, p in enumerate(paras):
+        drop = False
+        for j, q in enumerate(paras):
+            if i == j:
+                continue
+            if keys[i] == keys[j]:
+                drop = j < i
+            elif (len(keys[i]) < len(keys[j]) or (len(keys[i]) == len(keys[j]) and j < i)) and (keys[i] in keys[j] or
+                                                     difflib.SequenceMatcher(None, keys[i], keys[j]).ratio() > 0.7):
+                drop = True
+            if drop:
+                break
+        if not drop:
+            keep.append(p)
+    return keep
+
+
+def _clean_caption(lines, names):
     out = []
-    for i, t in enumerate(lines):
-        m = re.match(r'^(\S+)\s+(.*?)\s*\((\d+/\d+/\d+)\s*\)\s*$', t)
-        if m and m.group(1) in names:
-            nm = names[m.group(1)]
-            if difflib.SequenceMatcher(None, ''.join(m.group(2).split()), ''.join(nm.split())).ratio() < 0.97:
-                t = '%s %s (%s)' % (m.group(1), nm, m.group(3))
-        elif not m and difflib.SequenceMatcher(None, _strip_marks(t), _strip_marks(_STD)).ratio() > 0.8:
-            t = _STD
+    for t in lines:
+        t = _clean_line(t, names)
         if t not in out:
             out.append(t)
     return out
@@ -477,42 +504,74 @@ def fix_thai(s):
     import re
     s = ''.join(_PUA.get(ord(ch), '' if 0xE000 <= ord(ch) <= 0xF8FF else ch) for ch in s)
     s = re.sub('ํ([่-๋]?)า', lambda m: m.group(1) + 'ำ', s)
+    s = re.sub('([\u0e01-\u0e2e])\\s+\u0e32', lambda m: m.group(1) + '\u0e33', s)
     return re.sub(r'\s+', ' ', s).strip()
 
 
+_HDR_KEYS = ('รายงานผลการปฏ', 'สรุปรายงาน', 'เดอนพฤศจ', 'บารุงซอมแซม', 'บารงซอมแซม', 'หนาท', 'บารุงซอ', 'ซอมแซม')
+
+
+def _is_header_line(t):
+    k = _strip_marks(t)
+    if 'พฤศจ' in k and len(k) < 24 and '/' not in t:
+        return True
+    return any(h in k for h in _HDR_KEYS) or (k.startswith('หน') and k[-4:].isdigit() and len(k) < 12)
+
+
 def extract_native(doc, idx, outdir, tag, max_px=640, names=None):
-    """doc = pypdfium2.PdfDocument ของไฟล์รูปต้นฉบับ -> dict(groups=[dict(lines, images)]) หรือ None ถ้าหน้าไม่ใช่รูปแบบหน้าสถานี"""
+    """แยกหน้ารูปถ่ายเป็นบล็อกข้อความ/รูป เรียงจากบนลงล่าง เพื่อสร้างหน้าที่แก้ไขได้ใน Word
+    คืน dict(blocks=[dict(t='text', paras=[...]) | dict(t='img', rows=[[cell,...],...])]) หรือ None ถ้าไม่ใช่หน้ารูปแบบนี้"""
+    import re, statistics
     import pypdfium2.raw as raw
     from PIL import ImageOps
     page = doc[idx]
     W, H = page.get_size()
-    imgs = []
-    for o in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE]):
+    objs = list(page.get_objects())
+    if sum(1 for o in objs if o.type == raw.FPDF_PAGEOBJ_PATH) > 30:
+        return None                                   # ตาราง/แบบฟอร์ม
+    imgs, logo_b = [], None
+    for o in objs:
+        if o.type != raw.FPDF_PAGEOBJ_IMAGE:
+            continue
         l, b, r, t = o.get_bounds()
-        if t > H * 0.86:          # โลโก้หัวกระดาษ
+        if t > H * 0.86:                              # โลโก้หัวกระดาษ
+            logo_b = b if logo_b is None else min(logo_b, b)
             continue
         imgs.append((l, b, r, t, o))
-    if not 2 <= len(imgs) <= 12:
+    if not 1 <= len(imgs) <= 12:
         return None
-    if any((r - l) > W * 0.42 or (t - b) > H * 0.3 for l, b, r, t, _o in imgs):
+    if any((r - l) > W * 0.65 or (t - b) > H * 0.5 for l, b, r, t, _o in imgs):
         return None
-    # รวมเป็นกลุ่ม (1 กลุ่ม = 1 สถานี) ตามช่องว่างแนวตั้ง
-    imgs.sort(key=lambda x: -x[3])
-    groups, cur = [], [imgs[0]]
-    for im in imgs[1:]:
-        if min(c[1] for c in cur) - im[3] > 35:
-            groups.append(cur)
-            cur = []
-        cur.append(im)
-    groups.append(cur)
-    # บรรทัดข้อความ (เฉพาะส่วนเนื้อหา ใต้หัวกระดาษ)
+    hdr_y = min(H * 0.88, (logo_b - 4) if logo_b else H)
+    # แถวของรูป (รูปที่ซ้อนกันในแนวตั้งเกินครึ่ง = แถวเดียวกัน)
+    rows = []
+    for im in sorted(imgs, key=lambda x: -x[3]):
+        for row in rows:
+            ov = min(row['t'], im[3]) - max(row['b'], im[1])
+            if ov > 0.5 * min(row['t'] - row['b'], im[3] - im[1]):
+                row['ims'].append(im)
+                row['t'] = max(row['t'], im[3])
+                row['b'] = min(row['b'], im[1])
+                break
+        else:
+            rows.append(dict(ims=[im], t=im[3], b=im[1]))
+    rows.sort(key=lambda r: -r['t'])
+    # ข้อความ
+    sizes = []
+    for o in objs:
+        if o.type == raw.FPDF_PAGEOBJ_TEXT:
+            l, b, r, t = o.get_bounds()
+            try:
+                sizes.append(((b + t) / 2, o.get_font_size() * abs(o.get_matrix().d)))
+            except Exception:
+                pass
     tp = page.get_textpage()
     segs = []
     for i in range(tp.count_rects()):
         l, b, r, t = tp.get_rect(i)
-        if b > H * 0.88:
+        if b > hdr_y - 1:
             continue
-        segs.append((l, b, r, t, ''))
+        segs.append((l, b, r, t))
     lines = []
     for sg in sorted(segs, key=lambda x: -(x[1] + x[3]) / 2):
         yc = (sg[1] + sg[3]) / 2
@@ -520,52 +579,72 @@ def extract_native(doc, idx, outdir, tag, max_px=640, names=None):
             lines[-1]['segs'].append(sg)
         else:
             lines.append(dict(y=yc, segs=[sg]))
+    kept = []
     for ln in lines:
         l = min(x[0] for x in ln['segs']) - 0.5
         r = max(x[2] for x in ln['segs']) + 0.5
         b = min(x[1] for x in ln['segs'])
         t = max(x[3] for x in ln['segs'])
-        ln['text'] = fix_thai(tp.get_text_bounded(l, b, r, t) or '')
-    lines = [ln for ln in lines if ln['text']]
-    import re
-    if not any(re.match(r'^[A-Za-z]{1,5}\.[A-Za-z0-9]+(\.\d+)?\b', ln['text']) for ln in lines):
+        txt = fix_thai(tp.get_text_bounded(l, b, r, t) or '')
+        if len(_strip_marks(txt)) < 3 or _is_header_line(txt):
+            continue
+        if any(rw['b'] - 2 <= ln['y'] <= rw['t'] + 2 for rw in rows):
+            continue                                   # ข้อความที่ทับบนรูป
+        near = [sz for (yy, sz) in sizes if abs(yy - ln['y']) < 5]
+        kept.append(dict(y=ln['y'], l=l, r=r, text=txt, size=(statistics.median(near) if near else 12.0)))
+    if not kept or len(kept) > 40:
         return None
-    lines = [ln for ln in lines if len(_strip_marks(ln['text'])) >= 3]
-    tops = [max(c[3] for c in g) for g in groups]
-    res = [dict(lines=[], images=[]) for _ in groups]
-    for ln in lines:
-        gi = len(groups) - 1
-        for k, tp_ in enumerate(tops):      # กลุ่มแรก (จากบน) ที่อยู่ใต้บรรทัดนี้
-            if ln['y'] > tp_ - 2:
-                gi = k
-                break
-        res[gi]['lines'].append(ln['text'])
-    for g in res:
-        g['lines'] = _clean_caption(g['lines'], names or {})
+    frag = [x for x in kept if len(_strip_marks(x['text'])) < 10 and not re.search(r'\d', x['text'])]
+    if len(frag) > 1:
+        return None                                    # ข้อความขาดเป็นท่อน ๆ (ฟอนต์/ชั้นข้อความเพี้ยน) -> ใช้ภาพเต็มหน้าแทน
     k_a4 = 595.3 / W if W <= H else 841.9 / W
+    bl = min(x['l'] for x in kept)
+    br = max(x['r'] for x in kept)
+    # ลำดับบนลงล่าง
+    items = [('t', x['y'], x) for x in kept] + [('r', rw['t'] - (rw['t'] - rw['b']) / 2, rw) for rw in rows]
+    items.sort(key=lambda x: -x[1])
+    blocks, cur = [], None
+    for kind, _y, it in items:
+        if cur is None or cur['t'] != ('text' if kind == 't' else 'img'):
+            cur = dict(t='text' if kind == 't' else 'img', items=[])
+            blocks.append(cur)
+        cur['items'].append(it)
     os.makedirs(outdir, exist_ok=True)
     n = 0
-    for gi, g in enumerate(groups):
-        rows = []
-        for im in sorted(g, key=lambda x: (-round(x[3] / 8), x[0])):
-            if not rows or abs(rows[-1][0][3] - im[3]) > 8:
-                rows.append([im])
-            else:
-                rows[-1].append(im)
-        for row in rows:
-            row.sort(key=lambda x: x[0])
-        res[gi]['rows'] = []
-        for row in rows:
-            cells = []
-            for l, b, r, t, o in row:
-                bm = o.get_bitmap().to_pil().convert('RGB')
-                if max(bm.size) > max_px:
-                    f = max_px / float(max(bm.size))
-                    bm = bm.resize((max(1, int(bm.width * f)), max(1, int(bm.height * f))))
-                bm = ImageOps.expand(bm, border=2, fill=(0, 0, 0))
-                n += 1
-                p = os.path.join(outdir, '%s_%d.jpg' % (tag, n))
-                bm.save(p, "JPEG", quality=80, optimize=True)
-                cells.append(dict(path=p, w_cm=(r - l) * k_a4 / 72 * 2.54, h_cm=(t - b) * k_a4 / 72 * 2.54, x=l))
-            res[gi]['rows'].append(cells)
-    return dict(groups=res, width_pt=W)
+    out = []
+    for blk in blocks:
+        if blk['t'] == 'text':
+            paras, last_full = [], False
+            for ln in blk['items']:
+                centered = abs((ln['l'] + ln['r']) / 2 - W / 2) < 0.04 * W and (ln['r'] - ln['l']) < 0.7 * W
+                indent = (ln['l'] - bl) > 0.02 * W and not centered
+                size = max(10.0, min(20.0, round(ln['size'] * k_a4 * 2) / 2))
+                if paras and last_full and not indent and not centered:
+                    a_, b_ = paras[-1]['text'][-1], ln['text'][0]
+                    sep = ' ' if (a_.isascii() and b_.isascii() and a_.isalnum() and b_.isalnum()) else ''
+                    paras[-1]['text'] += sep + ln['text']
+                    paras[-1]['align'] = 'justify'
+                else:
+                    paras.append(dict(text=ln['text'], size=size, align=('center' if centered else 'left'),
+                                      indent=((ln['l'] - bl) * k_a4 / 72 * 2.54 if indent else 0.0)))
+                last_full = ((ln['r'] - ln['l']) >= 0.7 * W) and not centered
+            for pr in paras:
+                pr['text'] = _clean_line(pr['text'], names or {})
+            out.append(dict(t='text', paras=_dedupe_paras(paras)))
+        else:
+            rws = []
+            for rw in blk['items']:
+                cells = []
+                for l, b, r, t, o in sorted(rw['ims'], key=lambda x: x[0]):
+                    bm = o.get_bitmap().to_pil().convert('RGB')
+                    if max(bm.size) > max_px:
+                        f = max_px / float(max(bm.size))
+                        bm = bm.resize((max(1, int(bm.width * f)), max(1, int(bm.height * f))))
+                    bm = ImageOps.expand(bm, border=2, fill=(0, 0, 0))
+                    n += 1
+                    pth = os.path.join(outdir, '%s_%d.jpg' % (tag, n))
+                    bm.save(pth, 'JPEG', quality=80, optimize=True)
+                    cells.append(dict(path=pth, w_cm=(r - l) * k_a4 / 72 * 2.54, h_cm=(t - b) * k_a4 / 72 * 2.54))
+                rws.append(cells)
+            out.append(dict(t='img', rows=rws))
+    return dict(blocks=out, width_pt=W)

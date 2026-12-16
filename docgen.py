@@ -420,31 +420,60 @@ class Builder:
             self.new_section(False)
 
     def _native_page(self, nat):
-        """หน้ารูปถ่ายสถานีแบบแก้ไขได้: หัวข้อเป็นข้อความ รูปแต่ละรูปอยู่ในตาราง (หัวกระดาษ/เลขหน้าเป็นของ Word)"""
+        """หน้ารูปถ่ายแบบแก้ไขได้: ข้อความเป็นข้อความ รูปแต่ละรูปอยู่ในตาราง (หัวกระดาษ/เลขหน้าเป็นของ Word)"""
+        import math
         d = self.doc
+        blocks = nat['blocks']
+        usable_h = 29.7 - MARGIN_PORTRAIT['top'] - MARGIN_PORTRAIT['bottom'] - 0.6
+        usable_w = 21.0 - MARGIN_PORTRAIT['left'] - MARGIN_PORTRAIT['right']
+        text_h = img_h = 0.0
+        for blk in blocks:
+            if blk['t'] == 'text':
+                for pr in blk['paras']:
+                    nl = max(1, math.ceil(len(pr['text']) * pr['size'] * 0.45 / 72 * 2.54 / usable_w))
+                    text_h += nl * pr['size'] * 1.45 / 72 * 2.54 + 0.15
+            else:
+                for row in blk['rows']:
+                    img_h += max(c['h_cm'] for c in row) + 0.4
+        f = 1.0
+        if text_h + img_h > usable_h and img_h > 0:
+            f = max(0.5, (usable_h - text_h) / img_h)
         first = True
-        for g in nat['groups']:
-            for j, t in enumerate(g['lines']):
-                para(d, t, 16, False, 'center', before=(14 if (j == 0 and not first) else 0), after=2,
-                     keep_next=True, page_break_before=first)
-                first = False
+        for bi, blk in enumerate(blocks):
+            if blk['t'] == 'text':
+                for pi, pr in enumerate(blk['paras']):
+                    para(d, pr['text'], pr['size'], False, pr['align'], first_indent=(pr['indent'] or None),
+                         before=(10 if (pi == 0 and not first) else 0), after=3, keep_next=True,
+                         page_break_before=first, line=1.0)
+                    first = False
+                continue
             if first:
                 para(d, '', 4, page_break_before=True)
                 first = False
-            rows = g['rows']
-            ncols = max(len(r) for r in rows)
-            tbl = d.add_table(len(rows), ncols)
-            tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
-            wmax = max(c['w_cm'] for r in rows for c in r)
-            for ri, row in enumerate(rows):
-                for ci, c in enumerate(row):
-                    cell = row_cells(tbl.rows[ri])[ci]
-                    pp = cell.paragraphs[0]
-                    pp.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                    pp.paragraph_format.space_before = Pt(3)
-                    pp.paragraph_format.space_after = Pt(3)
-                    pp.add_run().add_picture(c['path'], width=Cm(c['w_cm']))
-            fixed_layout(tbl, [wmax + 1.7] * ncols)
+            i = 0
+            rows = blk['rows']
+            while i < len(rows):
+                j = i
+                while j < len(rows) and len(rows[j]) == len(rows[i]):
+                    j += 1
+                grp = rows[i:j]
+                ncols = len(grp[0])
+                tbl = d.add_table(len(grp), ncols)
+                tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+                colw = [max(r[ci]['w_cm'] for r in grp) * f + 1.5 for ci in range(ncols)]
+                for ri, row in enumerate(grp):
+                    for ci, c in enumerate(row):
+                        cell = row_cells(tbl.rows[ri])[ci]
+                        pp = cell.paragraphs[0]
+                        pp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                        pp.paragraph_format.space_before = Pt(2)
+                        pp.paragraph_format.space_after = Pt(2)
+                        pp.paragraph_format.line_spacing = 1.0
+                        pp.add_run().add_picture(c['path'], width=Cm(c['w_cm'] * f))
+                    row_props(tbl.rows[ri])
+                fixed_layout(tbl, colw)
+                i = j
+        sp = para(d, '', 2)
 
     # ---- TOC
     def toc(self, entries):
