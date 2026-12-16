@@ -16,6 +16,7 @@ from docx.oxml import OxmlElement
 
 from config import CONFIG, TH_MONTHS, SYSTEMS, NETWORK, CM_SYSTEMS, CM_CAPTIONS
 import datasrc
+import photoplan
 
 PH_TAG = '[[PHOTO:%s:%d/%d]]'   # ข้อความในหน้าสำรอง (ใช้หาตำแหน่งตอนทำ PDF)
 MARGIN_PORTRAIT = dict(top=3.48, bottom=2.06, left=2.5, right=2.5)
@@ -423,42 +424,10 @@ class Builder:
     def _native_page(self, nat):
         """หน้ารูปถ่ายแบบแก้ไขได้: ข้อความเป็นข้อความ รูปแต่ละรูปอยู่ในตาราง กรอบรูปขนาดเท่ากันทั้งหน้า
         จัดตารางรูปตามจำนวนรูป (<=4: 2 คอลัมน์, 5-6: 3, 7+: 4) และย่อให้พอดีหนึ่งหน้าเสมอ"""
-        import math
         d = self.doc
         blocks = nat['blocks']
-        usable_w = 21.0 - MARGIN_PORTRAIT['left'] - MARGIN_PORTRAIT['right'] - 0.3
-        usable_h = 19.8                      # ความสูงเนื้อหาที่ปลอดภัย (หัวกระดาษสูงเกือบ 4.5 ซม.)
-        # จัดแถวรูปใหม่ตามจำนวนรูปในแต่ละบล็อก
-        grids = []
-        for blk in blocks:
-            if blk['t'] != 'img':
-                grids.append(None)
-                continue
-            cells = [c for row in blk['rows'] for c in row]
-            n = len(cells)
-            cols = 2 if n <= 4 else (3 if n <= 6 else 4)
-            if n <= 1:
-                cols = 1
-            if len(blk['rows']) > 1 and max(len(r) for r in blk['rows']) <= cols and n <= 4:
-                grids.append(blk['rows'])           # ต้นฉบับจัดแบบนี้อยู่แล้ว
-            else:
-                grids.append([cells[i:i + cols] for i in range(0, n, cols)])
-        allc = [c for g in grids if g for row in g for c in row]
-        bw = max(c['w_cm'] for c in allc) if allc else 1.0
-        bh = max(c['h_cm'] for c in allc) if allc else 1.0
-        maxcols = max([len(row) for g in grids if g for row in g] or [1])
-        fw = min(1.0, (usable_w / maxcols - 0.5) / bw)
-        text_h = 0.0
-        for blk in blocks:
-            if blk['t'] == 'text':
-                for pr in blk['paras']:
-                    nl = max(1, math.ceil(len(pr['text']) * pr['size'] * 0.45 / 72 * 2.54 / usable_w))
-                    text_h += nl * pr['size'] * 1.6 / 72 * 2.54 + 0.2
-        nrows = sum(len(g) for g in grids if g)
-        img_h = nrows * (bh * fw + 0.55)
-        f = fw
-        if text_h + img_h > usable_h and nrows:
-            f = fw * max(0.4, (usable_h - text_h - nrows * 0.55) / (nrows * bh * fw))
+        lp = photoplan.layout_page(blocks)
+        grids, bw, bh, f = lp['grids'], lp['bw'], lp['bh'], lp['f']
         first = True
         for bi, blk in enumerate(blocks):
             if blk['t'] == 'text':
@@ -780,6 +749,20 @@ class Builder:
         d = self.doc
         para(d, 'รับรองการชำระค่าบริการฯตามขอบเขตงานข้อ 5.17', 16, True, after=8, page_break_before=True, anchor='cert')
         para(d, CONFIG['certificate_text'], 16, first_indent=1.27, align='justify')
+
+    def photo_runs(self, runs):
+        """runs = [(เลขหน้าเริ่มต้น, [nat, nat, ...])] -> เอกสารที่มีเฉพาะหน้ารูปถ่ายแบบแก้ไขได้ (ใช้ทำ PDF)
+        แต่ละช่วงต่อเนื่องเป็นส่วนของตัวเอง เลขหน้าในหัวกระดาษเริ่มตามเลขหน้าจริงของรายงาน"""
+        for ri, (start, pages) in enumerate(runs):
+            if ri == 0:
+                s0 = self.doc.sections[0]
+                self._build_header(s0, self.pw - MARGIN_PORTRAIT['left'] - MARGIN_PORTRAIT['right'])
+                s0.header_distance = Cm(0.94)
+                page_number_start(s0, start)
+            else:
+                self.new_section(False, start_number=start)
+            for nat in pages:
+                self._native_page(nat)
 
     def save(self, path):
         normalize_order(self.doc.element)

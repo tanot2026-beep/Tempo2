@@ -13,10 +13,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pypdf
 import config
 from config import CONFIG, SYSTEMS, NETWORK, CM_SYSTEMS, TH_MONTHS, TH_ABBR
-import datasrc, charts, pdfops
+import datasrc, charts, pdfops, photoplan
 from docgen import Builder, PH_TAG, MARGIN_WIDE
 
 PH_RE = re.compile(r'\[\[PHOTO:(\w+):(\d+)/(\d+)\]\]')
+PACK_KEYS = ('water', 'rain', 'flood', 'flow', 'tunnel', 'pump')
 PHOTO_KEYS = ['water', 'rain', 'flood', 'flow', 'tunnel', 'pump', 'network']
 KEY_WORDS = {'water': ['water'], 'rain': ['rain'], 'flood': ['flood'], 'flow': ['flow'], 'tunnel': ['tunnel'],
              'pump': ['pump'], 'network': ['network', 'radar', 'server'], 'website': ['website', 'web']}
@@ -133,7 +134,7 @@ def make_charts(ctx, workdir):
     ctx['cm_charts'] = cmc
 
 
-def render_embed(final_pdf, lay, workdir, cancel=None, dpi=120, quality=72, photo_pages=None, names=None):
+def render_embed(final_pdf, lay, workdir, cancel=None, dpi=120, quality=72, photo_pages=None, names=None, plans=None):
     """หน้ารูปถ่ายสำหรับใส่ใน Word -> {(key, k): dict(native=..)|dict(path, landscape)}
     หน้าสถานีแยกเป็น หัวข้อ(ข้อความ)+รูป(แยกรูป) ถ้าทำได้ ที่เหลือเรนเดอร์เป็นภาพเต็มหน้า"""
     import pypdfium2 as pdfium
@@ -146,7 +147,16 @@ def render_embed(final_pdf, lay, workdir, cancel=None, dpi=120, quality=72, phot
         for k, i in enumerate(idxs):
             if cancel and cancel():
                 raise Cancelled()
-            if photo_pages and key in photo_pages and k < len(photo_pages[key]):
+            pl = plans.get(key) if plans else None
+            if pl is not None and k < len(pl):
+                st = stats.setdefault(key, dict(native=0, image=0, why={}))
+                if pl[k]['kind'] == 'native':
+                    st['native'] += 1
+                    out[(key, k)] = dict(native=dict(blocks=pl[k]['blocks']), landscape=False)
+                    continue
+                st['image'] += 1
+                st['why']['ไม่แยกเป็นข้อความได้'] = st['why'].get('ไม่แยกเป็นข้อความได้', 0) + 1
+            elif photo_pages and key in photo_pages and k < len(photo_pages[key]):
                 f, pi = photo_pages[key][k]
                 try:
                     if f not in srcs:
@@ -250,6 +260,12 @@ def build_docx(ctx, path):
         b.cover(['เวลาเข้าปฏิบัติงานของพนักงาน', 'ประจำศูนย์ป้องกันน้ำท่วม กรุงเทพมหานคร'], anchor='time_cover')
         b.signin(ctx['signin'])
     b.certificate()
+    b.save(path)
+
+
+def build_photo_docx(ctx, runs, path):
+    b = Builder(ctx)
+    b.photo_runs(runs)
     b.save(path)
 
 
@@ -528,6 +544,13 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
     found = {}
     qa_date = []
     qa_missing = []
+    plans = {}            # key -> หน้ารูปที่จัดใหม่ (รวมสถานีให้อยู่หน้าเดียวกัน)
+    nm = {}
+    for tt in tabs.values():
+        for r in (tt['rows'] if tt else []):
+            nm[r['code']] = r['name']
+    for r in network or []:
+        nm[r['code']] = r['name']
     for k in PHOTO_KEYS:
         if not photo_pages[k]:
             continue
@@ -535,6 +558,19 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
         for f in photos[k]:
             T += pdfops.texts_fast(f)
         ph_texts[k] = T
+        if k in PACK_KEYS and CONFIG.get('pack_photos', True):
+            try:
+                pl = photoplan.plan_key(photo_pages[k], nm, os.path.join(work, 'plan_' + k), k, cancel)
+            except InterruptedError:
+                raise Cancelled()
+            except Exception as e:
+                warn('จัดหน้ารูป %s ใหม่ไม่สำเร็จ (%s: %s) -> ใช้หน้าเดิมของไฟล์รูป' % (k, type(e).__name__, str(e)[:80]))
+                continue
+            nat_n = sum(1 for it in pl if it['kind'] == 'native')
+            print('   %-8s จัดหน้ารูปใหม่ %d -> %d หน้า (แยกเป็นข้อความได้ %d หน้า)' % (k, len(photo_pages[k]), len(pl), nat_n))
+            plans[k] = pl
+            ph_texts[k] = [it['text'] if it['kind'] == 'native' else T[it['src']] for it in pl]
+            photo_n[k] = len(pl)
     if photo_pages.get('website'):
         ph_texts['website'] = pdfops.texts_fast(photo_pages['website'][0][0])
     for s in SYSTEMS:
@@ -659,7 +695,39 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
     P(80, total_pages=lay['total'])
     print('[6/6] ประกอบ PDF ฉบับสมบูรณ์')
     final_pdf = os.path.join(out, stem + '.pdf')
-    restamped = assemble(pdf_base, final_pdf, lay, photo_pages, ph_texts)
+    photo_final = dict(photo_pages)
+    if plans:
+        # หน้ารูปที่จัดใหม่ -> สร้างเป็นเอกสาร Word ชั่วคราว (เลขหน้าตามจริง) แล้วแปลงเป็น PDF มาต่อในรายงาน
+        runs, order = [], []
+        for key in plans:
+            photo_final[key] = [photo_pages[key][it['src']] if it['kind'] == 'src' else None for it in plans[key]]
+            cur = None
+            for kk, it in enumerate(plans[key]):
+                if it['kind'] != 'native':
+                    cur = None
+                    continue
+                if cur is None:
+                    cur = (lay['ph'][key][kk] - lay['toc_pages'] + 1, [])
+                    runs.append(cur)
+                cur[1].append(dict(blocks=it['blocks']))
+                order.append((key, kk))
+        if order:
+            pdir_ = os.path.join(work, 'photo_doc')
+            os.makedirs(pdir_, exist_ok=True)
+            pdocx = os.path.join(pdir_, 'photo.docx')
+            ppdf = None
+            for attempt in range(4):
+                build_photo_docx(ctx, runs, pdocx)
+                ppdf = pdfops.docx_to_pdf(pdocx, pdir_, args.converter)
+                if pdfops.page_count(ppdf) == len(order):
+                    break
+                photoplan.SHRINK[0] *= 0.88
+                print('   หน้ารูปล้น (%d/%d หน้า) ย่อรูปแล้วลองใหม่' % (pdfops.page_count(ppdf), len(order)))
+            else:
+                raise RuntimeError('จัดหน้ารูปไม่พอดี: ได้ %d หน้า ควรเป็น %d หน้า' % (pdfops.page_count(ppdf), len(order)))
+            for j, (key, kk) in enumerate(order):
+                photo_final[key][kk] = (ppdf, j)
+    restamped = assemble(pdf_base, final_pdf, lay, photo_final, ph_texts)
     # ---------- Word ฉบับสมบูรณ์: ใส่หน้ารูปถ่ายเป็นรูปภาพเต็มหน้าแทนหน้าว่าง
     if word_photos is None:
         word_photos = CONFIG.get('word_photos', True)
@@ -667,14 +735,10 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
         P(90, total_pages=lay['total'])
         print('   ใส่รูปถ่ายลงในไฟล์ Word (อาจใช้เวลาสักครู่)')
         try:
-            nm = {}
-            for tt in ctx['tabs'].values():
-                for r in (tt['rows'] if tt else []):
-                    nm[r['code']] = r['name']
             for r in ctx.get('network') or []:
                 nm[r['code']] = r['name']
             ctx['embed'] = render_embed(final_pdf, lay, os.path.join(work, 'embed'), cancel,
-                                        photo_pages=photo_pages, names=nm)
+                                        photo_pages=photo_pages, names=nm, plans=plans)
             for k_, st in sorted(getattr(render_embed, 'stats', {}).items()):
                 if st['image']:
                     warn('Word หน้ารูป %s: แยกเป็นข้อความ+รูปได้ %d หน้า เป็นภาพทั้งหน้า %d หน้า (%s)'
