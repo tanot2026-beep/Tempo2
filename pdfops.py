@@ -463,7 +463,7 @@ def _clean_line(t, names):
         nm = names[m.group(1)]
         if difflib.SequenceMatcher(None, ''.join(m.group(2).split()), ''.join(nm.split())).ratio() < 0.97:
             return '%s %s (%s)' % (m.group(1), nm, m.group(3))
-    elif not m and len(t) < 70 and difflib.SequenceMatcher(None, _strip_marks(t), _strip_marks(_STD)).ratio() > 0.8:
+    elif not m and len(t) < 70 and not any(ch.isascii() and ch.isalnum() for ch in t) and difflib.SequenceMatcher(None, _strip_marks(t), _strip_marks(_STD)).ratio() > 0.8:
         return _STD
     return t
 
@@ -518,6 +518,14 @@ def _is_header_line(t):
     return any(h in k for h in _HDR_KEYS) or (k.startswith('หน') and k[-4:].isdigit() and len(k) < 12)
 
 
+LAST_SKIP = ['']
+
+
+def _skip(reason):
+    LAST_SKIP[0] = reason
+    return None
+
+
 def extract_native(doc, idx, outdir, tag, max_px=640, names=None):
     """แยกหน้ารูปถ่ายเป็นบล็อกข้อความ/รูป เรียงจากบนลงล่าง เพื่อสร้างหน้าที่แก้ไขได้ใน Word
     คืน dict(blocks=[dict(t='text', paras=[...]) | dict(t='img', rows=[[cell,...],...])]) หรือ None ถ้าไม่ใช่หน้ารูปแบบนี้"""
@@ -527,8 +535,8 @@ def extract_native(doc, idx, outdir, tag, max_px=640, names=None):
     page = doc[idx]
     W, H = page.get_size()
     objs = list(page.get_objects())
-    if sum(1 for o in objs if o.type == raw.FPDF_PAGEOBJ_PATH) > 30:
-        return None                                   # ตาราง/แบบฟอร์ม
+    if sum(1 for o in objs if o.type == raw.FPDF_PAGEOBJ_PATH) > 200:
+        return _skip('เส้น/กรอบมาก (ตาราง)')
     imgs, logo_b = [], None
     for o in objs:
         if o.type != raw.FPDF_PAGEOBJ_IMAGE:
@@ -539,9 +547,9 @@ def extract_native(doc, idx, outdir, tag, max_px=640, names=None):
             continue
         imgs.append((l, b, r, t, o))
     if not 1 <= len(imgs) <= 12:
-        return None
+        return _skip('จำนวนรูปในหน้า %d' % len(imgs))
     if any((r - l) > W * 0.65 or (t - b) > H * 0.5 for l, b, r, t, _o in imgs):
-        return None
+        return _skip('รูปใหญ่เกินไป')
     hdr_y = min(H * 0.88, (logo_b - 4) if logo_b else H)
     # แถวของรูป (รูปที่ซ้อนกันในแนวตั้งเกินครึ่ง = แถวเดียวกัน)
     rows = []
@@ -593,10 +601,10 @@ def extract_native(doc, idx, outdir, tag, max_px=640, names=None):
         near = [sz for (yy, sz) in sizes if abs(yy - ln['y']) < 5]
         kept.append(dict(y=ln['y'], l=l, r=r, text=txt, size=(statistics.median(near) if near else 12.0)))
     if not kept or len(kept) > 40:
-        return None
+        return _skip('จำนวนบรรทัดข้อความ %d' % len(kept))
     frag = [x for x in kept if len(_strip_marks(x['text'])) < 10 and not re.search(r'\d', x['text'])]
     if len(frag) > 1:
-        return None                                    # ข้อความขาดเป็นท่อน ๆ (ฟอนต์/ชั้นข้อความเพี้ยน) -> ใช้ภาพเต็มหน้าแทน
+        return _skip('ข้อความแตกเป็นท่อน')                                    # ข้อความขาดเป็นท่อน ๆ (ฟอนต์/ชั้นข้อความเพี้ยน) -> ใช้ภาพเต็มหน้าแทน
     k_a4 = 595.3 / W if W <= H else 841.9 / W
     bl = min(x['l'] for x in kept)
     br = max(x['r'] for x in kept)
@@ -636,7 +644,11 @@ def extract_native(doc, idx, outdir, tag, max_px=640, names=None):
             for rw in blk['items']:
                 cells = []
                 for l, b, r, t, o in sorted(rw['ims'], key=lambda x: x[0]):
-                    bm = o.get_bitmap().to_pil().convert('RGB')
+                    try:
+                        bm = o.get_bitmap().to_pil().convert('RGB')
+                    except Exception:
+                        sc = 3.0
+                        bm = page.render(scale=sc, crop=(max(0, l), max(0, b), max(0, W - r), max(0, H - t))).to_pil().convert('RGB')
                     if max(bm.size) > max_px:
                         f = max_px / float(max(bm.size))
                         bm = bm.resize((max(1, int(bm.width * f)), max(1, int(bm.height * f))))

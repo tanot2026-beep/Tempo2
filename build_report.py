@@ -141,6 +141,7 @@ def render_embed(final_pdf, lay, workdir, cancel=None, dpi=120, quality=72, phot
     doc = pdfium.PdfDocument(final_pdf)
     srcs = {}
     out = {}
+    stats = {}
     for key, idxs in lay['ph'].items():
         for k, i in enumerate(idxs):
             if cancel and cancel():
@@ -152,17 +153,24 @@ def render_embed(final_pdf, lay, workdir, cancel=None, dpi=120, quality=72, phot
                         srcs[f] = pdfium.PdfDocument(f)
                     nat = pdfops.extract_native(srcs[f], pi, os.path.join(workdir, 'n_' + key), '%s_%03d' % (key, k),
                                                 names=names)
-                except Exception:
+                    reason = pdfops.LAST_SKIP[0]
+                except Exception as e:
                     nat = None
+                    reason = 'เกิดข้อผิดพลาด %s: %s' % (type(e).__name__, str(e)[:80])
+                st = stats.setdefault(key, dict(native=0, image=0, why={}))
                 if nat:
+                    st['native'] += 1
                     out[(key, k)] = dict(native=nat, landscape=False)
                     continue
+                st['image'] += 1
+                st['why'][reason] = st['why'].get(reason, 0) + 1
             pg = doc[i]
             w, h = pg.get_size()
             im = pg.render(scale=dpi / 72.0).to_pil().convert('RGB')
             path = os.path.join(workdir, '%s_%03d.jpg' % (key, k))
             im.save(path, 'JPEG', quality=quality, optimize=True)
             out[(key, k)] = dict(path=path, landscape=w > h)
+    render_embed.stats = stats
     return out
 
 
@@ -667,6 +675,10 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
                 nm[r['code']] = r['name']
             ctx['embed'] = render_embed(final_pdf, lay, os.path.join(work, 'embed'), cancel,
                                         photo_pages=photo_pages, names=nm)
+            for k_, st in sorted(getattr(render_embed, 'stats', {}).items()):
+                if st['image']:
+                    warn('Word หน้ารูป %s: แยกเป็นข้อความ+รูปได้ %d หน้า เป็นภาพทั้งหน้า %d หน้า (%s)'
+                         % (k_, st['native'], st['image'], ', '.join('%s x%d' % (w, n) for w, n in st['why'].items())))
             build_docx(ctx, docx_path)
             print('   ไฟล์ Word %.0f MB' % (os.path.getsize(docx_path) / 1048576.0))
         except Cancelled:

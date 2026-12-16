@@ -218,14 +218,15 @@ def row_props(row, header=False, min_h=None, cant_split=True, exact=False):
 _PPR = {}
 
 
-def _cell_ppr(align):
-    proto = _PPR.get(align)
+def _cell_ppr(align, size=None):
+    proto = _PPR.get((align, size))
     if proto is None:
         from docx.oxml import parse_xml
         from docx.oxml.ns import nsdecls
         jc = {'center': 'center', 'left': 'left', 'right': 'right'}[align]
-        proto = parse_xml('<w:pPr %s><w:spacing w:before="0" w:after="0"/><w:jc w:val="%s"/></w:pPr>' % (nsdecls('w'), jc))
-        _PPR[align] = proto
+        ln = ('' if not size else ' w:line="%d" w:lineRule="exact"' % int(round(size * 1.3 * 20)))
+        proto = parse_xml('<w:pPr %s><w:spacing w:before="0" w:after="0"%s/><w:jc w:val="%s"/></w:pPr>' % (nsdecls('w'), ln, jc))
+        _PPR[(align, size)] = proto
     return copy.deepcopy(proto)
 
 
@@ -240,7 +241,7 @@ def write_cell(cell, text, size=14, bold=False, align='center', valign='center',
         old = p._p.find(qn('w:pPr'))
         if old is not None:
             p._p.remove(old)
-        p._p.insert(0, _cell_ppr(align))
+        p._p.insert(0, _cell_ppr(align, size))
         if ln:
             fmt_run(p.add_run(ln), size, bold, color)
 
@@ -424,17 +425,21 @@ class Builder:
         import math
         d = self.doc
         blocks = nat['blocks']
-        usable_h = 29.7 - MARGIN_PORTRAIT['top'] - MARGIN_PORTRAIT['bottom'] - 0.6
+        usable_h = 29.7 - MARGIN_PORTRAIT['top'] - MARGIN_PORTRAIT['bottom'] - 1.2
         usable_w = 21.0 - MARGIN_PORTRAIT['left'] - MARGIN_PORTRAIT['right']
         text_h = img_h = 0.0
         for blk in blocks:
             if blk['t'] == 'text':
                 for pr in blk['paras']:
                     nl = max(1, math.ceil(len(pr['text']) * pr['size'] * 0.45 / 72 * 2.54 / usable_w))
-                    text_h += nl * pr['size'] * 1.45 / 72 * 2.54 + 0.15
+                    text_h += nl * pr['size'] * 1.6 / 72 * 2.54 + 0.2
             else:
                 for row in blk['rows']:
-                    img_h += max(c['h_cm'] for c in row) + 0.4
+                    img_h += max(c['h_cm'] for c in row) + 0.5
+        allc = [c for blk in blocks if blk['t'] == 'img' for row in blk['rows'] for c in row]
+        bw = max(c['w_cm'] for c in allc) if allc else 1.0
+        bh = max(c['h_cm'] for c in allc) if allc else 1.0
+        img_h = sum(max(c['h_cm'] for c in row) + 0.5 for blk in blocks if blk['t'] == 'img' for row in blk['rows'])
         f = 1.0
         if text_h + img_h > usable_h and img_h > 0:
             f = max(0.5, (usable_h - text_h) / img_h)
@@ -460,7 +465,7 @@ class Builder:
                 ncols = len(grp[0])
                 tbl = d.add_table(len(grp), ncols)
                 tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
-                colw = [max(r[ci]['w_cm'] for r in grp) * f + 1.5 for ci in range(ncols)]
+                colw = [bw * f + 1.5] * ncols
                 for ri, row in enumerate(grp):
                     for ci, c in enumerate(row):
                         cell = row_cells(tbl.rows[ri])[ci]
@@ -469,8 +474,11 @@ class Builder:
                         pp.paragraph_format.space_before = Pt(2)
                         pp.paragraph_format.space_after = Pt(2)
                         pp.paragraph_format.line_spacing = 1.0
-                        pp.add_run().add_picture(c['path'], width=Cm(c['w_cm'] * f))
-                    row_props(tbl.rows[ri])
+                        pp.paragraph_format.keep_with_next = not (bi == len(blocks) - 1 and ri == len(grp) - 1 and j >= len(rows))
+                        sc = min(bw / c['w_cm'], bh / c['h_cm'])      # ทุกรูปในหน้าใช้กรอบขนาดเดียวกัน
+                        cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+                        pp.add_run().add_picture(c['path'], width=Cm(c['w_cm'] * sc * f))
+                    row_props(tbl.rows[ri], min_h=bh * f + 0.1)
                 fixed_layout(tbl, colw)
                 i = j
         sp = para(d, '', 2)

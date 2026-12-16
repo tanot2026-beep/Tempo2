@@ -4,6 +4,6 @@ xlrd
 matplotlib
 pypdf>=6,<7
 reportlab
-pypdfium2
+pypdfium2==5.14.0
 Pillow
 docx2pdf
