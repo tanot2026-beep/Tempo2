@@ -212,6 +212,45 @@ def docx_to_pdf(docx, outdir, mode='auto', log=print):
     return out
 
 
+def _winword_pids():
+    if sys.platform != 'win32':
+        return set()
+    try:
+        r = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq WINWORD.EXE', '/FO', 'CSV', '/NH'], stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=20, creationflags=_NOWIN)
+        return {int(x.split('","')[1]) for x in r.stdout.decode('utf-8', 'ignore').splitlines() if x.count('","') >= 1 and x.split('","')[1].isdigit()}
+    except Exception:
+        return set()
+
+
+def docx_to_pdf_timeout(docx, outdir, mode='auto', secs=420):
+    """เหมือน docx_to_pdf แต่มีเวลาจำกัด: เกินเวลา -> ปิด Word ที่เปิดขึ้นมาใหม่ (ไม่แตะ Word ที่ผู้ใช้เปิดไว้) แล้วแจ้งข้อผิดพลาด"""
+    import threading
+    res = {}
+    before = _winword_pids()
+
+    def work():
+        try:
+            res['out'] = docx_to_pdf(docx, outdir, mode, log=lambda m: None)
+        except BaseException as e:      # noqa
+            res['err'] = e
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    t.join(secs)
+    if t.is_alive():
+        for pid in _winword_pids() - before:
+            try:
+                subprocess.run(['taskkill', '/F', '/PID', str(pid)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               timeout=20, creationflags=_NOWIN)
+            except Exception:
+                pass
+        t.join(30)
+        raise TimeoutError('แปลงด้วย Word เกินเวลา %d วินาที' % secs)
+    if 'err' in res:
+        raise res['err']
+    return res['out']
+
+
 def page_count(path):
     return len(pypdf.PdfReader(path).pages)
 

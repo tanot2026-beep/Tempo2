@@ -25,7 +25,7 @@ def merge_blocks(blocks):
     return out
 
 
-def layout_page(blocks):
+def layout_page(blocks, shrink=None):
     """จัดรูปเป็น 2 คอลัมน์เสมอ (6 รูป = 3 แถว, 8 รูป = 4 แถว) กรอบรูปเท่ากันทั้งหน้า
     แล้วขยายให้เต็มพื้นที่หน้ากระดาษ -> cw = ความกว้างรูปจริง (ซม.)"""
     grids = []
@@ -48,7 +48,7 @@ def layout_page(blocks):
     nrows = max(1, sum(len(g) for g in grids if g))
     f_w = MAX_CW / bw
     f_h = (USABLE_H - text_h - nrows * 0.55) / (nrows * bh)
-    f = max(0.3, min(f_w, f_h)) * SHRINK[0]
+    f = max(0.3, min(f_w, f_h)) * (SHRINK[0] if shrink is None else shrink)
     return dict(grids=grids, bw=bw, bh=bh, f=f, cw=bw * f)
 
 

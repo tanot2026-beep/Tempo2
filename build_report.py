@@ -152,7 +152,7 @@ def render_embed(final_pdf, lay, workdir, cancel=None, dpi=120, quality=72, phot
                 st = stats.setdefault(key, dict(native=0, image=0, why={}))
                 if pl[k]['kind'] == 'native':
                     st['native'] += 1
-                    out[(key, k)] = dict(native=dict(blocks=pl[k]['blocks']), landscape=False)
+                    out[(key, k)] = dict(native=dict(blocks=pl[k]['blocks'], shrink=pl[k].get('shrink')), landscape=False)
                     continue
                 st['image'] += 1
                 st['why']['ไม่แยกเป็นข้อความได้'] = st['why'].get('ไม่แยกเป็นข้อความได้', 0) + 1
@@ -261,6 +261,41 @@ def build_docx(ctx, path):
         b.signin(ctx['signin'])
     b.certificate()
     b.save(path)
+
+
+def convert_plans(plans, photo_pages, ctx, work, converter, P, chunk=24, secs=420, budget=1800):
+    """สร้างหน้ารูปที่จัดใหม่เป็น PDF ทีละชุดเล็ก ๆ ด้วย Word (มีเวลาจำกัดต่อชุด) -> (photo_final, stamp_txt)
+    ชุดไหนจำนวนหน้าไม่ตรง (รูปล้น) จะย่อรูปแล้วลองใหม่ ถ้ายังไม่ได้หรือเกินเวลารวม จะโยนข้อผิดพลาด"""
+    import time
+    order = [(key, k) for key, pl in plans.items() for k, it in enumerate(pl) if it['kind'] == 'native']
+    out = {key: [photo_pages[key][it['src']] if it['kind'] == 'src' else None for it in pl] for key, pl in plans.items()}
+    stamp = {}
+    pdir = os.path.join(work, 'photo_doc')
+    os.makedirs(pdir, exist_ok=True)
+    t0 = time.time()
+    nch = max(1, -(-len(order) // chunk))
+    for ci in range(0, len(order), chunk):
+        part = order[ci:ci + chunk]
+        P(14 + int(17 * ci / max(1, len(order))), stage='photos %d/%d' % (ci // chunk + 1, nch))
+        ok = False
+        for sh in (1.0, 0.85, 0.7):
+            pages = [dict(blocks=plans[key][k]['blocks'], shrink=sh) for key, k in part]
+            path = os.path.join(pdir, 'c%03d_%s.docx' % (ci // chunk, int(sh * 100)))
+            build_photo_docx(ctx, [(1, pages)], path)
+            if time.time() - t0 > budget:
+                raise TimeoutError('ใช้เวลาแปลงหน้ารูปเกิน %d นาที' % (budget // 60))
+            pdf = pdfops.docx_to_pdf_timeout(path, pdir, converter, secs)
+            if pdfops.page_count(pdf) == len(part):
+                ok = True
+                break
+        if not ok:
+            raise RuntimeError('หน้ารูปชุดที่ %d ได้จำนวนหน้าไม่ตรง (รูปล้นหน้า)' % (ci // chunk + 1))
+        T = pdfops.texts_fast(pdf)
+        for j, (key, k) in enumerate(part):
+            out[key][k] = (pdf, j)
+            stamp[(key, k)] = T[j] if j < len(T) else ''
+            plans[key][k]['shrink'] = sh
+    return out, stamp
 
 
 def build_photo_docx(ctx, runs, path):
@@ -425,7 +460,10 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
         if cancel and cancel():
             raise Cancelled()
         if progress:
-            progress(pct, **kw)
+            try:
+                progress(pct, **kw)
+            except TypeError:
+                progress(pct, **{k: v for k, v in kw.items() if k != 'stage'})
     class _A:  # ให้โค้ดเดิมที่อ้าง args.xxx ใช้ต่อได้
         pass
     args = _A()
@@ -569,6 +607,7 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
         except Exception as e:
             warn('อ่านไฟล์ตรวจสอบเครื่องแม่ข่าย/แอร์ไม่สำเร็จ (%s) -> ใช้ตารางเดิมในไฟล์รูปเครือข่าย' % e)
     plans = {}            # key -> หน้ารูปที่จัดใหม่ (รวมสถานีให้อยู่หน้าเดียวกัน)
+    orig_T = {}
     nm = {}
     for tt in tabs.values():
         for r in (tt['rows'] if tt else []):
@@ -582,6 +621,7 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
         for f in photos[k]:
             T += pdfops.texts_fast(f)
         ph_texts[k] = T
+        orig_T[k] = T
         if (k in PACK_KEYS and CONFIG.get('pack_photos', True)) or (k == 'network' and srv_sheets):
             try:
                 pl = photoplan.plan_key(photo_pages[k], nm, os.path.join(work, 'plan_' + k), k, cancel,
@@ -603,6 +643,22 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
             plans[k] = pl
             ph_texts[k] = [(T[it['orig']] if 'orig' in it else it['text']) if it['kind'] == 'native' else T[it['src']] for it in pl]
             photo_n[k] = len(pl)
+    photo_final, stamp_txt = dict(photo_pages), {}
+    if plans:
+        print('   สร้างหน้ารูปที่จัดใหม่ (ทีละชุดเล็ก ๆ)')
+        try:
+            _out, stamp_txt = convert_plans(plans, photo_pages, dict(month=month, be_year=be, paper_cm=paper, logo=os.path.join(base, 'assets', 'logo.jpeg')),
+                                            work, args.converter, P)
+            photo_final.update(_out)
+        except Cancelled:
+            raise
+        except Exception as e:
+            warn('สร้างหน้ารูปที่จัดใหม่ไม่สำเร็จ (%s: %s) -> ใช้การจัดหน้ารูปแบบเดิม (ตารางจาก Excel/รูปขนาดใหญ่ใช้ไม่ได้ในรอบนี้)' % (type(e).__name__, str(e)[:100]))
+            for k_ in list(plans):
+                ph_texts[k_] = orig_T[k_]
+                photo_n[k_] = len(photo_pages[k_])
+            plans.clear()
+            photo_final, stamp_txt = dict(photo_pages), {}
     if photo_pages.get('website'):
         ph_texts['website'] = pdfops.texts_fast(photo_pages['website'][0][0])
     for s in SYSTEMS:
@@ -727,39 +783,7 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
     P(80, total_pages=lay['total'])
     print('[6/6] ประกอบ PDF ฉบับสมบูรณ์')
     final_pdf = os.path.join(out, stem + '.pdf')
-    photo_final = dict(photo_pages)
-    if plans:
-        # หน้ารูปที่จัดใหม่ -> สร้างเป็นเอกสาร Word ชั่วคราว (เลขหน้าตามจริง) แล้วแปลงเป็น PDF มาต่อในรายงาน
-        runs, order = [], []
-        for key in plans:
-            photo_final[key] = [photo_pages[key][it['src']] if it['kind'] == 'src' else None for it in plans[key]]
-            cur = None
-            for kk, it in enumerate(plans[key]):
-                if it['kind'] != 'native':
-                    cur = None
-                    continue
-                if cur is None:
-                    cur = (lay['ph'][key][kk] - lay['toc_pages'] + 1, [])
-                    runs.append(cur)
-                cur[1].append(dict(blocks=it['blocks']))
-                order.append((key, kk))
-        if order:
-            pdir_ = os.path.join(work, 'photo_doc')
-            os.makedirs(pdir_, exist_ok=True)
-            pdocx = os.path.join(pdir_, 'photo.docx')
-            ppdf = None
-            for attempt in range(4):
-                build_photo_docx(ctx, runs, pdocx)
-                ppdf = pdfops.docx_to_pdf(pdocx, pdir_, args.converter)
-                if pdfops.page_count(ppdf) == len(order):
-                    break
-                photoplan.SHRINK[0] *= 0.88
-                print('   หน้ารูปล้น (%d/%d หน้า) ย่อรูปแล้วลองใหม่' % (pdfops.page_count(ppdf), len(order)))
-            else:
-                raise RuntimeError('จัดหน้ารูปไม่พอดี: ได้ %d หน้า ควรเป็น %d หน้า' % (pdfops.page_count(ppdf), len(order)))
-            for j, (key, kk) in enumerate(order):
-                photo_final[key][kk] = (ppdf, j)
-    restamped = assemble(pdf_base, final_pdf, lay, photo_final, ph_texts)
+    restamped = assemble(pdf_base, final_pdf, lay, photo_final, ph_texts, stamp_txt)
     # ---------- Word ฉบับสมบูรณ์: ใส่หน้ารูปถ่ายเป็นรูปภาพเต็มหน้าแทนหน้าว่าง
     if word_photos is None:
         word_photos = CONFIG.get('word_photos', True)
@@ -808,7 +832,7 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
                 qa=os.path.join(out, 'รายงานตรวจสอบ.txt'), out=out, issues=issues, pages=lay['total'])
 
 
-def assemble(pdf_base, final_pdf, lay, photo_pages, ph_texts):
+def assemble(pdf_base, final_pdf, lay, photo_pages, ph_texts, stamp_txt=None):
     ph, tp = lay['ph'], lay['toc_pages']
     slot = {}   # base page idx -> (key, k)
     for key, idxs in ph.items():
@@ -837,7 +861,10 @@ def assemble(pdf_base, final_pdf, lay, photo_pages, ph_texts):
         f, pi = photo_pages[key][k]
         pg = R(f).pages[pi]
         expect = i - tp + 1
-        printed = pdfops.stamped_number(ph_texts[key][k]) if key in ph_texts and k < len(ph_texts[key]) else None
+        if stamp_txt and (key, k) in stamp_txt:
+            printed = pdfops.stamped_number(stamp_txt[(key, k)])
+        else:
+            printed = pdfops.stamped_number(ph_texts[key][k]) if key in ph_texts and k < len(ph_texts[key]) else None
         old_bb = pdfops.find_stamp_bbox(D(f), pi) if printed is not None else None
         ov = None
         if printed is not None and printed != expect and old_bb is not None:

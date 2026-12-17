@@ -428,7 +428,7 @@ class Builder:
         blocks = nat['blocks']
         if blocks and blocks[0]['t'] == 'sheet':
             return self._sheet_page(blocks[0])
-        lp = photoplan.layout_page(blocks)
+        lp = photoplan.layout_page(blocks, nat.get('shrink'))
         grids, bw, bh, f = lp['grids'], lp['bw'], lp['bh'], lp['f']
         first = True
         for bi, blk in enumerate(blocks):

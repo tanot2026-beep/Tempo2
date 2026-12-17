@@ -91,8 +91,10 @@ def start_job(opt):
     S['cancel'] = False
     JOB.update(status='running', pct=0, total=None, stage='', result=None, error=None)
 
-    def progress(pct, total_pages=None):
+    def progress(pct, total_pages=None, stage=None):
         JOB['pct'] = max(JOB['pct'], pct)
+        if stage:
+            JOB['stage'] = stage
         if total_pages:
             JOB['total'] = total_pages
 

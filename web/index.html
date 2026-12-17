@@ -232,13 +232,13 @@ const I18N = {
  th:{title:'สร้างรายงานประจำเดือน',drop0:'ลากไฟล์หรือโฟลเดอร์มาวางที่นี่',drop1:'ลากไฟล์มาวางเพิ่มได้',pickF:'เลือกไฟล์…',pickD:'เลือกโฟลเดอร์…',clear:'ล้างทั้งหมด',
   month:'เดือน',year:'ปี',font:'ฟอนต์',go:'สร้างรายงาน',making:'กำลังทำรายงาน',cancel:'ยกเลิก',failed:'ทำรายงานไม่สำเร็จ',back:'กลับ',done:'เสร็จแล้ว',view:'ดู',
   openFolder:'เปิดโฟลเดอร์',again:'ทำเดือนใหม่',openFile:'เปิดไฟล์',reading:'กำลังอ่านไฟล์…',picking:'เลือกในหน้าต่างที่เปิดขึ้น…',missing:'ยังขาด: ',
-  selected:'ไฟล์ที่เลือก · ',pages:'หน้า',photos:'รูปถ่าย',check:n => 'ควรตรวจ ' + n + ' รายการ',report:'รายงานประจำเดือน ',
+  selected:'ไฟล์ที่เลือก · ',stagePhotos:'กำลังจัดหน้ารูป',pages:'หน้า',photos:'รูปถ่าย',check:n => 'ควรตรวจ ' + n + ' รายการ',report:'รายงานประจำเดือน ',
   months:['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'],
   chips:{water:'ระดับน้ำ',rain:'ปริมาณน้ำฝน',flood:'น้ำท่วมถนน',flow:'อัตราการไหล',tunnel:'อุโมงค์',pump:'สูบน้ำ',network:'เครือข่าย',cm:'งานซ่อม CM',signin:'ลงชื่อ SCADA',website:'เว็บไซต์',photos:'รูปถ่าย'}},
  en:{title:'Monthly Report Builder',drop0:'Drop files or a folder here',drop1:'Drop more files here',pickF:'Choose files…',pickD:'Choose folder…',clear:'Clear all',
   month:'Month',year:'Year (B.E.)',font:'Font',go:'Create report',making:'Creating report',cancel:'Cancel',failed:'Could not create the report',back:'Back',done:'Done',view:'View',
   openFolder:'Open folder',again:'New month',openFile:'Open',reading:'Reading files…',picking:'Choose in the window that opened…',missing:'Missing: ',
-  selected:'Selected files · ',pages:'pages',photos:'Photos',check:n => n + ' item' + (n > 1 ? 's' : '') + ' to review',report:'Monthly report ',
+  selected:'Selected files · ',stagePhotos:'Laying out photos',pages:'pages',photos:'Photos',check:n => n + ' item' + (n > 1 ? 's' : '') + ' to review',report:'Monthly report ',
   months:['January','February','March','April','May','June','July','August','September','October','November','December'],
   chips:{water:'Water level',rain:'Rainfall',flood:'Road flooding',flow:'Flow rate',tunnel:'Tunnel',pump:'Pumping',network:'Network',cm:'CM repairs',signin:'SCADA sign-in',website:'Website',photos:'Photos'}}
 };
@@ -369,7 +369,8 @@ function poll(){
   timer = setTimeout(async () => {
     const j = await (await fetch('/api/progress')).json();
     $('fill').style.width = j.pct + '%'; $('pct').textContent = j.pct + '%';
-    $('pages').textContent = j.pages_done ? j.pages_done + ' / ' + j.total + ' ' + T().pages : '';
+    const st = (j.stage || '').match(/^photos (\d+\/\d+)/);
+    $('pages').textContent = (st && j.pct < 33) ? T().stagePhotos + ' ' + st[1] : (j.pages_done ? j.pages_done + ' / ' + j.total + ' ' + T().pages : '');
     if (j.status === 'running') return poll();
     if (j.status === 'done') return finish(j.result);
     if (j.status === 'cancelled') { show('v1'); return; }
