@@ -127,7 +127,7 @@ def _pack(units):
     return [_item(p) for p in pages]
 
 
-def plan_key(pages, names, outdir, tag, cancel=None, pack=True, sheets=None):
+def plan_key(pages, names, outdir, tag, cancel=None, pack=True, sheets=None, page_texts=None):
     """pages = [(file, idx)] -> list ของหน้าที่จัดใหม่: dict(kind='native', blocks, text) | dict(kind='src', src=ดัชนีหน้าเดิม)"""
     os.makedirs(outdir, exist_ok=True)
     docs = {}
@@ -167,4 +167,15 @@ def plan_key(pages, names, outdir, tag, cancel=None, pack=True, sheets=None):
             out = items[:flag[0]] + new + [it for i, it in enumerate(items) if i > flag[0] and i not in flag]
             plan_key.replaced = len(flag)
             items = out
+        elif page_texts:
+            # ไม่มีหน้าตารางเดิม (เช่น ใช้ส่วนตรวจสอบเครื่องแม่ข่ายที่ฝังในโปรแกรม) -> แทรกต่อจากหน้าคั่น "รายงานการตรวจสอบเครื่องแม่ข่าย"
+            for i, it in enumerate(items):
+                idx = it.get('orig', it.get('src'))
+                if idx is not None and idx < len(page_texts) and 'รายงานการตรวจสอบเครื่องแม' in re.sub(r'\s+', '', page_texts[idx] or ''):
+                    new = []
+                    for sh in sheets:
+                        new += sheet_pages(sh)
+                    items = items[:i + 1] + new + items[i + 1:]
+                    plan_key.replaced = -1
+                    break
     return items

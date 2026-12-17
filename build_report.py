@@ -513,6 +513,22 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
             else:
                 conv.append(f)
         photos[k] = conv
+    # ส่วน "รายงานการตรวจสอบเครื่องแม่ข่ายและอุปกรณ์" เหมือนกันทุกเดือน -> ฝังไว้ในโปรแกรม ใช้เมื่อไฟล์รูปเครือข่ายไม่มีส่วนนี้
+    srv_asset = os.path.join(base, 'assets', 'server_section.docx')
+    if CONFIG.get('server_section', True) and os.path.exists(srv_asset):
+        T0 = []
+        for f in photos['network']:
+            T0 += pdfops.texts_fast(f)
+        if not any('BladeSystem' in re.sub(r'\s+', '', t or '') for t in T0):
+            print('   ใช้ส่วนตรวจสอบเครื่องแม่ข่ายและอุปกรณ์ที่ฝังในโปรแกรม')
+            fu = os.path.join(work, 'fu_srv')
+            os.makedirs(fu, exist_ok=True)
+            f2 = os.path.join(fu, 'server_section.docx')
+            try:
+                pdfops.unify_docx_fonts(srv_asset, f2, CONFIG['font'])
+            except Exception:
+                shutil.copyfile(srv_asset, f2)
+            photos['network'] = photos['network'] + [pdfops.docx_to_pdf(f2, os.path.join(work, 'photo_srv'), args.converter)]
     photo_pages = {}     # key -> list of (file, page_idx)
     photo_n = {}
     for k in PHOTO_KEYS:
@@ -545,7 +561,7 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
     qa_date = []
     qa_missing = []
     srv_sheets = None
-    _sp = datasrc.find_servercheck(tdir, inp)
+    _sp = datasrc.find_servercheck(tdir, inp) or os.path.join(base, 'assets', 'server_tables.xlsx')
     if _sp:
         try:
             srv_sheets = datasrc.load_servercheck(_sp)
@@ -569,10 +585,12 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
         if (k in PACK_KEYS and CONFIG.get('pack_photos', True)) or (k == 'network' and srv_sheets):
             try:
                 pl = photoplan.plan_key(photo_pages[k], nm, os.path.join(work, 'plan_' + k), k, cancel,
-                                        pack=(k in PACK_KEYS), sheets=(srv_sheets if k == 'network' else None))
+                                        pack=(k in PACK_KEYS), sheets=(srv_sheets if k == 'network' else None), page_texts=T)
                 if k == 'network' and srv_sheets:
-                    if photoplan.plan_key.replaced:
+                    if photoplan.plan_key.replaced > 0:
                         print('   network  แทนหน้าตารางตรวจสอบเครื่องแม่ข่าย/แอร์เดิม %d หน้า ด้วยตารางจาก Excel' % photoplan.plan_key.replaced)
+                    elif photoplan.plan_key.replaced < 0:
+                        print('   network  ใส่ตารางตรวจสอบเครื่องแม่ข่าย/แอร์จาก Excel ต่อจากหน้าคั่น')
                     else:
                         warn('ไม่พบหน้าตารางตรวจสอบเครื่องแม่ข่าย/แอร์ในไฟล์รูปเครือข่าย -> ไม่ได้ใส่ตารางจาก Excel')
             except InterruptedError:
