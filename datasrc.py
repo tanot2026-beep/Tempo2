@@ -88,12 +88,52 @@ def open_workbook(path):
     raise ValueError('ไม่รู้จักชนิดไฟล์: ' + path)
 
 
+def period_text_line(month, be_year):
+    import calendar
+    mn = TH_MONTHS[month - 1]
+    return 'ระหว่างวันที่ 1 %s %d ถึง %d %s %d' % (mn, be_year, calendar.monthrange(be_year - 543, month)[1], mn, be_year)
+
+
+def apply_template_period(info, month, be_year):
+    """ตารางที่มาจากแม่แบบ: แก้บรรทัดหัวตาราง "ครั้งที่ N ระหว่างวันที่ ... ถึง ..." เป็นเดือนที่ทำรายงาน"""
+    g = info['grid']
+    for r in range(min(info['first'], 4)):
+        for c in range(len(g.v[r])):
+            v = g.v[r][c]
+            if isinstance(v, str) and 'ระหว่างวันที่' in v:
+                no = (be_year - 2568) * 12 + month          # ครั้งที่ 1 = ม.ค. 2568
+                g.v[r][c] = re.sub(r'ระหว่างวันที่.*', period_text_line(month, be_year),
+                                   re.sub(r'ครั้งที่\s*\d+', 'ครั้งที่ %d' % no, v), flags=re.S)
+
+
+def fill_dates_from_photos(info, found):
+    """ตารางจากแม่แบบ: ใส่วันที่จากคำบรรยายรูป (found[code] = (หน้า, (d, m, ปี พ.ศ.))) -> จำนวนสถานีที่ไม่มีวันที่"""
+    g = info['grid']
+    miss = 0
+    for r in info['rows']:
+        hit = found.get(r['code'])
+        d = None
+        if hit and hit[1]:
+            dd, mm, yy = hit[1]
+            try:
+                d = dt.datetime(yy - 543 if yy > 2400 else yy, mm, dd)
+            except ValueError:
+                d = None
+        r['date'] = d
+        g.v[r['row']][3] = d
+        if d is None:
+            miss += 1
+    return miss
+
+
 def sheet_name_for(month, be_year):
     return '%s%02d' % (TH_ABBR[month - 1], be_year % 100)
 
 
 def find_file(folder, stem, exts=('.xlsx', '.xls', '.xlsm')):
     """หาไฟล์ที่ชื่อ stem (ไม่สนตัวพิมพ์) ในโฟลเดอร์ (ไม่เอา ~$ temp file)"""
+    if not folder or not os.path.isdir(folder):
+        return None
     for f in sorted(os.listdir(folder)):
         base, ext = os.path.splitext(f)
         if f.startswith('~$'):
@@ -150,25 +190,39 @@ def parse_pm_sheet(g):
     return dict(rows=rows, first=first, last=last, note_col=note_col)
 
 
-def load_system_tables(folder, systems, month, be_year, warn):
-    """อ่านตารางของทุกระบบ -> OrderedDict key -> {grid, rows,...}"""
+def load_system_tables(folder, systems, month, be_year, warn, template_dir=None):
+    """อ่านตารางของทุกระบบ -> OrderedDict key -> {grid, rows,...}
+    ถ้าไม่มีไฟล์ Excel ของระบบนั้น (หรือไม่มีชีตของเดือนนี้) และมี template_dir -> ใช้ตารางเดือนล่าสุดที่ฝังในโปรแกรม
+    (info['template']=True ; วันที่จะถูกเติมจากคำบรรยายรูปทีหลัง)"""
     sheet = sheet_name_for(month, be_year)
     out = OrderedDict()
     for s in systems:
         path = find_file(folder, s['xlsx'])
-        if not path:
-            warn('ไม่พบไฟล์ %s.xlsx/.xls ใน %s -> ข้ามระบบนี้' % (s['xlsx'], folder))
-            continue
-        names, load = open_workbook(path)
-        if sheet not in names:
-            # ผ่อนผันช่องว่าง/จุด
-            alt = [n for n in names if n.replace(' ', '') == sheet]
-            if not alt:
-                warn('ไฟล์ %s ไม่มีชีต "%s" (มี: %s ...)' % (os.path.basename(path), sheet, ', '.join(names[-3:])))
+        tmpl = False
+        sheet_use = None
+        names = load = None
+        if path:
+            names, load = open_workbook(path)
+            if sheet in names:
+                sheet_use = sheet
+            else:
+                alt = [n for n in names if n.replace(' ', '') == sheet]      # ผ่อนผันช่องว่าง/จุด
+                if alt:
+                    sheet_use = alt[0]
+                else:
+                    warn('ไฟล์ %s ไม่มีชีต "%s" (มี: %s ...)' % (os.path.basename(path), sheet, ', '.join(names[-3:])))
+        if sheet_use is None:
+            tp = find_file(template_dir, s['xlsx']) if template_dir and os.path.isdir(template_dir) else None
+            if not tp:
+                if not path:
+                    warn('ไม่พบไฟล์ %s.xlsx/.xls ใน %s -> ข้ามระบบนี้' % (s['xlsx'], folder))
                 continue
-            sheet_use = alt[0]
-        else:
-            sheet_use = sheet
+            path = tp
+            names, load = open_workbook(path)
+            sheet_use = names[-1]
+            tmpl = True
+            warn('ระบบ %s: ไม่มีไฟล์ Excel/ชีต %s -> ใช้ตารางเดิมที่ฝังในโปรแกรม (รายชื่อสถานี ผู้ตรวจสอบ ผลตรวจ หมายเหตุ เป็นของเดือนก่อน) '
+                 'วันที่ตามคำบรรยายรูป ถ้ามีการเปลี่ยนแปลงให้แนบ Excel เดือนนี้' % (s['key'], sheet))
         g = load(sheet_use)
         info = parse_pm_sheet(g)
         nos = [r['no'] for r in info['rows']]
@@ -183,7 +237,7 @@ def load_system_tables(folder, systems, month, be_year, warn):
                      % (os.path.basename(path), bad[0][0], bad[0][1], len(nos)))
                 for i, r in enumerate(info['rows']):
                     r['no'] = i + 1
-        info.update(grid=g, path=path, key=s['key'])
+        info.update(grid=g, path=path, key=s['key'], template=tmpl)
         out[s['key']] = info
     return out
 

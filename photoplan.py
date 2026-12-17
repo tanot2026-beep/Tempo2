@@ -9,7 +9,7 @@ import pdfops
 USABLE_W = 21.0 - 2.5 - 2.5 - 0.3
 USABLE_H = 21.8                  # ความสูงเนื้อหาต่อหน้า (ซม.) ถ้าล้นจริงจะย่อรูปอัตโนมัติแล้วสร้างใหม่
 MIN_CW = 4.8                     # รูปกว้างอย่างน้อยกี่ซม. ถ้าน้อยกว่านี้จะไม่รวมสถานีเพิ่มในหน้าเดียวกัน
-MAX_CW = 8.2                     # รูปกว้างสุด (2 คอลัมน์พอดีหน้า)
+MAX_CW = 6.0                     # ขนาดรูปมาตรฐานทั้งรายงาน (ซม.) ย่อลงเฉพาะเมื่อหน้านั้นล้น ไม่ขยายเกินนี้
 MAX_UNITS = 3
 SHRINK = [1.0]                   # ตัวคูณย่อรูปเพิ่ม (ใช้ตอนหน้าล้นจริงใน Word/LibreOffice)
 CODE_RE = re.compile(r'^([A-Za-z]{1,5}\.[A-Za-z0-9]+\.\d+)')
@@ -127,7 +127,7 @@ def _pack(units):
     return [_item(p) for p in pages]
 
 
-def plan_key(pages, names, outdir, tag, cancel=None, pack=True, sheets=None, page_texts=None):
+def plan_key(pages, names, outdir, tag, cancel=None, pack=True, sheets=None, page_texts=None, force_src_from=None):
     """pages = [(file, idx)] -> list ของหน้าที่จัดใหม่: dict(kind='native', blocks, text) | dict(kind='src', src=ดัชนีหน้าเดิม)"""
     os.makedirs(outdir, exist_ok=True)
     docs = {}
@@ -135,11 +135,15 @@ def plan_key(pages, names, outdir, tag, cancel=None, pack=True, sheets=None, pag
     for p, (f, i) in enumerate(pages):
         if cancel and cancel():
             raise InterruptedError('cancelled')
-        try:
+        if force_src_from is not None and p >= force_src_from:
+            nat = None
+            pdfops.LAST_SKIP[0] = 'ฝังในโปรแกรม'
+        else:
+          try:
             if f not in docs:
                 docs[f] = pdfium.PdfDocument(f)
             nat = pdfops.extract_native(docs[f], i, outdir, '%s_%03d' % (tag, p), names=names)
-        except Exception:
+          except Exception:
             nat = None
         if nat is None:
             items += _pack(stream)
@@ -167,6 +171,15 @@ def plan_key(pages, names, outdir, tag, cancel=None, pack=True, sheets=None, pag
             out = items[:flag[0]] + new + [it for i, it in enumerate(items) if i > flag[0] and i not in flag]
             plan_key.replaced = len(flag)
             items = out
+        elif force_src_from is not None:
+            for i, it in enumerate(items):
+                if it['kind'] == 'src' and it['src'] == force_src_from:
+                    new = []
+                    for sh in sheets:
+                        new += sheet_pages(sh)
+                    items = items[:i + 1] + new + items[i + 1:]
+                    plan_key.replaced = -1
+                    break
         elif page_texts:
             # ไม่มีหน้าตารางเดิม (เช่น ใช้ส่วนตรวจสอบเครื่องแม่ข่ายที่ฝังในโปรแกรม) -> แทรกต่อจากหน้าคั่น "รายงานการตรวจสอบเครื่องแม่ข่าย"
             for i, it in enumerate(items):

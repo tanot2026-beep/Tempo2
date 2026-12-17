@@ -130,7 +130,7 @@ def scan(paths, exclude=()):
         website=has('photo', 'website'),
         photos=dict(found=len(photos_found), total=len(PHOTO_KEYS), keys=photos_found),
         month=month, year=year,
-        ok=any(has('excel', k) for k in SYSTEM_KEYS),
+        ok=any(has('excel', k) for k in SYSTEM_KEYS) or len(photos_found) > 0,
         _chosen=chosen,
     )
 

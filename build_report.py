@@ -497,7 +497,10 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
 
     # ---------- 1) ข้อมูล
     print('[1/6] อ่านข้อมูล Excel')
-    tabs = datasrc.load_system_tables(tdir, SYSTEMS, month, be, warn)
+    tabs = datasrc.load_system_tables(tdir, SYSTEMS, month, be, warn, os.path.join(base, 'assets', 'pm_templates'))
+    for t_ in tabs.values():
+        if t_.get('template'):
+            datasrc.apply_template_period(t_, month, be)
     net_warns = []
     network = datasrc.load_network(tdir, month, be, net_warns.append)
     cm = datasrc.load_cm(inp, month, warn)
@@ -552,21 +555,16 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
                 conv.append(f)
         photos[k] = conv
     # ส่วน "รายงานการตรวจสอบเครื่องแม่ข่ายและอุปกรณ์" เหมือนกันทุกเดือน -> ฝังไว้ในโปรแกรม ใช้เมื่อไฟล์รูปเครือข่ายไม่มีส่วนนี้
-    srv_asset = os.path.join(base, 'assets', 'server_section.docx')
+    srv_asset = os.path.join(base, 'assets', 'server_section.pdf')
+    srv_first = None
     if CONFIG.get('server_section', True) and os.path.exists(srv_asset):
         T0 = []
         for f in photos['network']:
             T0 += pdfops.texts_fast(f)
         if not any('BladeSystem' in re.sub(r'\s+', '', t or '') for t in T0):
             print('   ใช้ส่วนตรวจสอบเครื่องแม่ข่ายและอุปกรณ์ที่ฝังในโปรแกรม')
-            fu = os.path.join(work, 'fu_srv')
-            os.makedirs(fu, exist_ok=True)
-            f2 = os.path.join(fu, 'server_section.docx')
-            try:
-                pdfops.unify_docx_fonts(srv_asset, f2, CONFIG['font'])
-            except Exception:
-                shutil.copyfile(srv_asset, f2)
-            photos['network'] = photos['network'] + [pdfops.docx_to_pdf(f2, os.path.join(work, 'photo_srv'), args.converter)]
+            srv_first = sum(pdfops.page_count(f) for f in photos['network'])
+            photos['network'] = photos['network'] + [srv_asset]
     photo_pages = {}     # key -> list of (file, page_idx)
     photo_n = {}
     for k in PHOTO_KEYS:
@@ -625,7 +623,8 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
         if (k in PACK_KEYS and CONFIG.get('pack_photos', True)) or (k == 'network' and srv_sheets):
             try:
                 pl = photoplan.plan_key(photo_pages[k], nm, os.path.join(work, 'plan_' + k), k, cancel,
-                                        pack=(k in PACK_KEYS), sheets=(srv_sheets if k == 'network' else None), page_texts=T)
+                                        pack=(k in PACK_KEYS), sheets=(srv_sheets if k == 'network' else None), page_texts=T,
+                                        force_src_from=(srv_first if k == 'network' else None))
                 if k == 'network' and srv_sheets:
                     if photoplan.plan_key.replaced > 0:
                         print('   network  แทนหน้าตารางตรวจสอบเครื่องแม่ข่าย/แอร์เดิม %d หน้า ด้วยตารางจาก Excel' % photoplan.plan_key.replaced)
@@ -653,12 +652,33 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
         except Cancelled:
             raise
         except Exception as e:
-            warn('สร้างหน้ารูปที่จัดใหม่ไม่สำเร็จ (%s: %s) -> ใช้การจัดหน้ารูปแบบเดิม (ตารางจาก Excel/รูปขนาดใหญ่ใช้ไม่ได้ในรอบนี้)' % (type(e).__name__, str(e)[:100]))
-            for k_ in list(plans):
+            _ok = False
+            if 'network' in plans and len(plans) > 1:
+                try:
+                    _keep = {'network': plans['network']}
+                    _out, stamp_txt = convert_plans(_keep, photo_pages, dict(month=month, be_year=be, paper_cm=paper, logo=os.path.join(base, 'assets', 'logo.jpeg')),
+                                                    work, args.converter, P)
+                    photo_final.update(_out)
+                    for k_ in [x for x in plans if x != 'network']:
+                        ph_texts[k_] = orig_T[k_]
+                        photo_n[k_] = len(photo_pages[k_])
+                        del plans[k_]
+                    warn('จัดหน้ารูประบบอื่นใหม่ไม่สำเร็จ (%s) -> ใช้หน้าเดิม แต่ตารางตรวจสอบเครื่องแม่ข่าย/แอร์ยังใช้ได้' % str(e)[:80])
+                    _ok = True
+                except Cancelled:
+                    raise
+                except Exception:
+                    _ok = False
+            if _ok:
+                pass
+            else:
+              warn('สร้างหน้ารูปที่จัดใหม่ไม่สำเร็จ (%s: %s) -> ใช้การจัดหน้ารูปแบบเดิม (ตารางจาก Excel/รูปขนาดใหญ่ใช้ไม่ได้ในรอบนี้)' % (type(e).__name__, str(e)[:100]))
+            for k_ in ([] if _ok else list(plans)):
                 ph_texts[k_] = orig_T[k_]
                 photo_n[k_] = len(photo_pages[k_])
-            plans.clear()
-            photo_final, stamp_txt = dict(photo_pages), {}
+            if not _ok:
+                plans.clear()
+                photo_final, stamp_txt = dict(photo_pages), {}
     if photo_pages.get('website'):
         ph_texts['website'] = pdfops.texts_fast(photo_pages['website'][0][0])
     for s in SYSTEMS:
@@ -670,9 +690,18 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
         found[k] = f
         for c, a, b in dups:
             warn('%s: รหัส %s พบซ้ำในหน้า %d และ %d ของ PDF (ใช้หน้าแรก)' % (k, c, a + 1, b + 1))
+        if tabs[k].get('template'):
+            nod = datasrc.fill_dates_from_photos(tabs[k], f)
+            odd = [r['code'] for r in tabs[k]['rows'] if r['date'] and (r['date'].year, r['date'].month) != (be - 543, month)]
+            if nod:
+                warn('%s: %d สถานีไม่มีวันที่ในคำบรรยายรูป (ช่องวันที่ว่าง)' % (k, nod))
+            if odd:
+                warn('%s: วันที่ในคำบรรยายรูปไม่ใช่เดือนที่ทำรายงาน %d สถานี (เช่น %s) ใช้ตามรูป' % (k, len(odd), ', '.join(odd[:3])))
         for r in tabs[k]['rows']:
             if r['code'] not in f:
                 qa_missing.append((k, r['code'], r['name']))
+            elif tabs[k].get('template'):
+                continue
             elif r['date'] and f[r['code']][1]:
                 d, m_, y = f[r['code']][1]
                 if (d, m_) != (r['date'].day, r['date'].month):
@@ -865,6 +894,9 @@ def assemble(pdf_base, final_pdf, lay, photo_pages, ph_texts, stamp_txt=None):
             printed = pdfops.stamped_number(stamp_txt[(key, k)])
         else:
             printed = pdfops.stamped_number(ph_texts[key][k]) if key in ph_texts and k < len(ph_texts[key]) else None
+        bundled = os.path.basename(f) == 'server_section.pdf'      # หน้าที่ฝังมีเลขหน้าเดิมที่ปั๊มทับไว้แล้ว -> ปั๊มใหม่ทุกหน้า
+        if bundled:
+            printed = -1
         old_bb = pdfops.find_stamp_bbox(D(f), pi) if printed is not None else None
         ov = None
         if printed is not None and printed != expect and old_bb is not None:
@@ -874,8 +906,9 @@ def assemble(pdf_base, final_pdf, lay, photo_pages, ph_texts, stamp_txt=None):
                 stamp_cache[expect] = None if bb_base is None else pdfops.render_stamp(D(pdf_base), i, bb_base)
             st = stamp_cache[expect]
             if st is not None:
-                ov = pdfops.make_overlay(pw, ph_, old_bb, st[0], st[1])
-                restamped.append((key, printed, expect))
+                ov = pdfops.make_overlay(pw, ph_, old_bb, st[0], st[1], pad=(11.0 if bundled else 3.0))
+                if not bundled:
+                    restamped.append((key, printed, expect))
         wp = w.add_page(pg)              # pypdf 7: ต้องใส่หน้าเข้า writer ก่อนจึงจะ merge ได้
         if ov is not None:
             wp.merge_page(ov)
