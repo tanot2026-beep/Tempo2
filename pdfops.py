@@ -371,7 +371,28 @@ def _flatten_png(data):
         return data
 
 
-def unify_docx_fonts(src, dst, font):
+def _logo_like(orig_bytes, logo_path, ext):
+    """โลโก้มาตรฐานของบริษัท วางบนพื้นขาวขนาดเดียวกับภาพโลโก้เดิม (ภาพเดิมแสดงขนาดเท่าเดิม) -> bytes"""
+    from PIL import Image, ImageChops
+    o = Image.open(io.BytesIO(orig_bytes))
+    W, H = o.size
+    lg = Image.open(logo_path).convert('RGB')
+    bbox = ImageChops.difference(lg, Image.new('RGB', lg.size, (255, 255, 255))).getbbox()
+    if bbox:
+        lg = lg.crop(bbox)
+    sc = min(W / lg.width, H / lg.height)
+    lg = lg.resize((max(1, int(lg.width * sc)), max(1, int(lg.height * sc))), Image.LANCZOS)
+    cv = Image.new('RGB', (W, H), (255, 255, 255))
+    cv.paste(lg, ((W - lg.width) // 2, (H - lg.height) // 2))
+    buf = io.BytesIO()
+    if ext == '.png':
+        cv.save(buf, 'PNG')
+    else:
+        cv.save(buf, 'JPEG', quality=92)
+    return buf.getvalue()
+
+
+def unify_docx_fonts(src, dst, font, logo=None):
     """ทำสำเนา .docx ที่ใช้ฟอนต์เดียวทั้งไฟล์ (ข้อความ + รูป EMF) -> จำนวนจุดที่แก้"""
     import zipfile
     cnt = 0
@@ -385,9 +406,22 @@ def unify_docx_fonts(src, dst, font):
         cnt += 1
         return m.group(1) + font + m.group(3)
     with zipfile.ZipFile(src) as zi, zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as zo:
+        hdr_imgs = set()                      # ภาพที่ใช้ในหัวกระดาษ/ท้ายกระดาษ = โลโก้ -> เปลี่ยนเป็นโลโก้มาตรฐาน
+        if logo and os.path.exists(logo):
+            for n in zi.namelist():
+                if re.match(r'word/_rels/(header|footer)\d*\.xml\.rels$', n):
+                    for t in re.findall(r'Target="(media/[^"]+)"', zi.read(n).decode('utf-8', 'ignore')):
+                        hdr_imgs.add('word/' + t)
         for it in zi.infolist():
             data = zi.read(it.filename)
             fn = it.filename.lower()
+            if it.filename in hdr_imgs and fn.endswith(('.png', '.jpg', '.jpeg')):
+                try:
+                    data = _logo_like(data, logo, os.path.splitext(fn)[1])
+                    zo.writestr(it, data)
+                    continue
+                except Exception:
+                    data = zi.read(it.filename)
             if fn.endswith('.emf'):
                 data, k = _emf_patch_fonts(data, font)
                 cnt += k

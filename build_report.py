@@ -556,7 +556,7 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
                 wf = os.path.join(work, 'fu_web')
                 os.makedirs(wf, exist_ok=True)
                 w2 = os.path.join(wf, os.path.basename(w))
-                pdfops.unify_docx_fonts(w, w2, CONFIG['font'])
+                pdfops.unify_docx_fonts(w, w2, CONFIG['font'], os.path.join(base, 'assets', 'logo.jpeg'))
                 w = w2
             except Exception:
                 pass
@@ -573,7 +573,7 @@ def run(input_dir, month, be, output=None, photos=None, converter='auto', docx_o
                 os.makedirs(fu, exist_ok=True)
                 f2 = os.path.join(fu, os.path.basename(f))
                 try:
-                    nfix = pdfops.unify_docx_fonts(f, f2, CONFIG['font'])
+                    nfix = pdfops.unify_docx_fonts(f, f2, CONFIG['font'], os.path.join(base, 'assets', 'logo.jpeg'))
                     print('   %s: ปรับฟอนต์เป็น "%s" %d จุด' % (os.path.basename(f), CONFIG['font'], nfix))
                     f = f2
                 except Exception as e:
