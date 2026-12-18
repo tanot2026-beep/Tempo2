@@ -355,6 +355,22 @@ def _emf_patch_fonts(data, font):
     return bytes(b), n
 
 
+def _flatten_png(data):
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(data))
+        if im.mode not in ('RGBA', 'LA', 'P') or (im.mode == 'P' and 'transparency' not in im.info):
+            return data
+        im = im.convert('RGBA')
+        bg = Image.new('RGB', im.size, (255, 255, 255))
+        bg.paste(im, mask=im.split()[3])
+        buf = io.BytesIO()
+        bg.save(buf, 'PNG', dpi=im.info.get('dpi', (96, 96)))
+        return buf.getvalue()
+    except Exception:
+        return data
+
+
 def unify_docx_fonts(src, dst, font):
     """ทำสำเนา .docx ที่ใช้ฟอนต์เดียวทั้งไฟล์ (ข้อความ + รูป EMF) -> จำนวนจุดที่แก้"""
     import zipfile
@@ -375,6 +391,8 @@ def unify_docx_fonts(src, dst, font):
             if fn.endswith('.emf'):
                 data, k = _emf_patch_fonts(data, font)
                 cnt += k
+            elif fn.startswith('word/media/') and fn.endswith('.png'):
+                data = _flatten_png(data)             # โลโก้ PNG โปร่งใสบางไฟล์กลายเป็นสีดำใน PDF -> วางบนพื้นขาวเป็นภาพทึบ
             elif fn.startswith('word/') and fn.endswith('.xml') and ('document' in fn or 'styles' in fn or 'header' in fn
                                                                       or 'footer' in fn or 'numbering' in fn):
                 t = data.decode('utf-8')

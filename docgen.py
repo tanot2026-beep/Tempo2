@@ -19,9 +19,9 @@ import datasrc
 import photoplan
 
 PH_TAG = '[[PHOTO:%s:%d/%d]]'   # ข้อความในหน้าสำรอง (ใช้หาตำแหน่งตอนทำ PDF)
-MARGIN_PORTRAIT = dict(top=3.48, bottom=2.06, left=2.5, right=2.5)
-MARGIN_LAND = dict(top=3.3, bottom=1.2, left=1.3, right=1.3)
-MARGIN_WIDE = dict(top=3.48, bottom=1.4, left=1.1, right=1.1)
+MARGIN_PORTRAIT = dict(top=3.05, bottom=2.06, left=2.5, right=2.5)
+MARGIN_LAND = dict(top=2.87, bottom=1.2, left=1.3, right=1.3)
+MARGIN_WIDE = dict(top=3.05, bottom=1.4, left=1.1, right=1.1)
 
 
 # ---------------------------------------------------------------- helpers ----
@@ -294,7 +294,7 @@ class Builder:
         s.page_width, s.page_height = Cm(w), Cm(h)
         s.top_margin, s.bottom_margin = Cm(m['top']), Cm(m['bottom'])
         s.left_margin, s.right_margin = Cm(m['left']), Cm(m['right'])
-        s.header_distance = Cm(0.94)
+        s.header_distance = Cm(0.51)
         s.footer_distance = Cm(0.66)
 
     def _tiny_last_paragraph(self):
@@ -792,7 +792,7 @@ class Builder:
             if ri == 0:
                 s0 = self.doc.sections[0]
                 self._build_header(s0, self.pw - MARGIN_PORTRAIT['left'] - MARGIN_PORTRAIT['right'])
-                s0.header_distance = Cm(0.94)
+                s0.header_distance = Cm(0.51)
                 page_number_start(s0, start)
             else:
                 self.new_section(False, start_number=start)

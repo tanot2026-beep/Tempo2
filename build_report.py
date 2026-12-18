@@ -263,6 +263,30 @@ def build_docx(ctx, path):
     b.save(path)
 
 
+def _item_key(it):
+    """ข้อความต้นหน้าของหน้ารูป (รหัสสถานี) ไว้หาว่าหน้าไหนใน PDF เป็นจุดเริ่มของแต่ละหน้า"""
+    for b in it['blocks']:
+        if b['t'] == 'text' and b['paras']:
+            t = pdfops._strip_marks(pdfops.fix_thai(b['paras'][0]['text']))
+            m = re.search(r'[A-Za-z]{2,4}\.[A-Za-z0-9]{2,5}\.\d{1,3}', t)
+            return re.sub(r'\s+', '', m.group(0) if m else t)[:10]
+    return ''
+
+
+def _overflow_items(texts, keys):
+    """จาก PDF ที่จำนวนหน้าเกิน -> ดัชนีของหน้า (item) ที่ล้นไปหลายหน้า ([] ถ้าระบุไม่ได้)"""
+    norm = [re.sub(r'\s+', '', pdfops._strip_marks(pdfops.fix_thai(t or ''))) for t in texts]
+    starts, ptr = [], 0
+    for p, t in enumerate(norm):
+        if ptr < len(keys) and keys[ptr] and keys[ptr] in t:
+            starts.append(p)
+            ptr += 1
+    if ptr != len(keys):
+        return []
+    starts.append(len(norm))
+    return [i for i in range(len(keys)) if starts[i + 1] - starts[i] > 1]
+
+
 def convert_plans(plans, photo_pages, ctx, work, converter, P, chunk=24, secs=420, budget=1800):
     """สร้างหน้ารูปที่จัดใหม่เป็น PDF ทีละชุดเล็ก ๆ ด้วย Word (มีเวลาจำกัดต่อชุด) -> (photo_final, stamp_txt)
     ชุดไหนจำนวนหน้าไม่ตรง (รูปล้น) จะย่อรูปแล้วลองใหม่ ถ้ายังไม่ได้หรือเกินเวลารวม จะโยนข้อผิดพลาด"""
@@ -278,9 +302,11 @@ def convert_plans(plans, photo_pages, ctx, work, converter, P, chunk=24, secs=42
         part = order[ci:ci + chunk]
         P(14 + int(17 * ci / max(1, len(order))), stage='photos %d/%d' % (ci // chunk + 1, nch))
         ok = False
-        for sh in (1.0, 0.85, 0.7):
-            pages = [dict(blocks=plans[key][k]['blocks'], shrink=sh) for key, k in part]
-            path = os.path.join(pdir, 'c%03d_%s.docx' % (ci // chunk, int(sh * 100)))
+        keys = [_item_key(plans[key][k]) for key, k in part]
+        shr = [1.0] * len(part)
+        for attempt in range(8):
+            pages = [dict(blocks=plans[key][k]['blocks'], shrink=shr[j]) for j, (key, k) in enumerate(part)]
+            path = os.path.join(pdir, 'c%03d_%d.docx' % (ci // chunk, attempt))
             build_photo_docx(ctx, [(1, pages)], path)
             if time.time() - t0 > budget:
                 raise TimeoutError('ใช้เวลาแปลงหน้ารูปเกิน %d นาที' % (budget // 60))
@@ -288,13 +314,18 @@ def convert_plans(plans, photo_pages, ctx, work, converter, P, chunk=24, secs=42
             if pdfops.page_count(pdf) == len(part):
                 ok = True
                 break
+            off = _overflow_items(pdfops.texts_fast(pdf), keys)       # ย่อเฉพาะหน้าที่ล้น ไม่ย่อทั้งชุด
+            for j in (off or range(len(part))):
+                shr[j] *= (0.8 if off else 0.85)
+            if min(shr) < 0.3:
+                break
         if not ok:
             raise RuntimeError('หน้ารูปชุดที่ %d ได้จำนวนหน้าไม่ตรง (รูปล้นหน้า)' % (ci // chunk + 1))
         T = pdfops.texts_fast(pdf)
         for j, (key, k) in enumerate(part):
             out[key][k] = (pdf, j)
             stamp[(key, k)] = T[j] if j < len(T) else ''
-            plans[key][k]['shrink'] = sh
+            plans[key][k]['shrink'] = shr[j]
     return out, stamp
 
 
